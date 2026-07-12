@@ -1,0 +1,80 @@
+﻿Year*,Age*,Sex*,fever_duration*,antibiotic_Penicillin*,antibiotic_Doxycycline*,antibiotic_Ceftriaxone*,antibiotic_Ampicillin*,antibiotic_Meropenem*,antibiotic_other*,1st_dose_antibiotic_deterioration_time*,tod_fever*,tod_respiratory_distress_or_ards*,tod_respiratory_rate*,tod_low_saturation*,tod_abg_hypoxia*,tod_hypotension*,tod_tachycardia*,tod_worsening_renal_failure*,platelet_count*,steroid_Hydrocortisone*,steroid_Dexamethasone*,steroid_Methylprednisolone*,Death*,Lepto_confirmed*,Country*,icu_care*,duration_of_illness_days_binned*,fever_duration_binned*,hospital_stay_days_cleaned*,hospital_stay_binned*
+2023,16,M,3,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,,Yes,Belgium,Ventilated,NM,1-3 days,18,15-21 days
+2019,47,M,7,NM,NM,Yes,NM,NM,,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,Yes,,Yes,Philippines,Ventilated,NM,6-7 days,19,15-21 days
+2017,50,M,2,NM,NM,Yes,NM,NM,"Levo,MiNocycline",greater than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,NM,,Yes,Japan,Ventilated,NM,1-3 days,19,15-21 days
+2019,73,M,5,NM,NM,No,Yes,Yes,,greater than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,,,Yes,Germany,Ventilated,NM,4-5 days,18,15-21 days
+2019,60,M,5,NM,Yes,Yes,NM,NM,,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,,Yes,China,Ventilated,NM,4-5 days,14,8-14 days
+2017,46,M,3,NM,Yes,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,Yes,,,,Yes,USA,Ventilated,NM,1-3 days,30,22-35 days
+2021,28,M,4,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,,,Yes,France,Ventilated,NM,4-5 days,35,22-35 days
+2020,20,M,3,NM,NM,Yes,NM,NM,,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,Yes,,Yes,UK,Ventilated,NM,1-3 days,12,8-14 days
+2019,39,M,5,NM,NM,Yes,NM,NM,Levo,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,Yes,,Yes,Thailand,Ventilated,NM,4-5 days,14,8-14 days
+2016,53,M,,NM,NM,Yes,NM,NM,,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,No,,Yes,USA,None,NM,NM,,NM
+2021,49,M,4,NM,NM,No,NM,NM,Moxifloxacin,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,No,Yes,Yes,China,Ventilated,NM,4-5 days,6,0-7 days
+2017,39,M,3,NM,NM,Yes,NM,NM,Metronidazole,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,No,,Yes,Chile,Ventilated,NM,1-3 days,28,22-35 days
+2017,34,M,,NM,NM,NM,NM,NM,Pip-Taz,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,No,Yes,Yes,Germany,Ventilated,6-7 days,NM,1.208333333,0-7 days
+2019,23,M,4,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,No,,Yes,USA,Ventilated,4-5 days,4-5 days,8,8-14 days
+2024,64,M,5,NM,NM,NM,NM,NM,Cefoperazone-Sulbactam,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,No,,Yes,China,Ventilated,4-5 days,4-5 days,13,8-14 days
+2017,32,M,10,NM,Yes,Yes,NM,NM,,greater than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,,,Yes,USA,Ventilated,NM,8+ days,40,36+ days
+2020,49,M,4,NM,NM,NM,NM,NM,Pip-Taz,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,Yes,,Yes,China,Ventilated,NM,4-5 days,10,8-14 days
+2023,73,M,,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,Yes,,No,Yes,Yes,Japan,Ventilated,NM,NM,4,0-7 days
+2004,30,M,4,NM,NM,NM,NM,NM,Cefuroxime,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,No,,,,Yes,UK,Ventilated,NM,4-5 days,14,8-14 days
+2025,80,M,,NM,NM,NM,NM,NM,Pip-Salba,less than 1 day,Yes,Yes,NM,NM,NM,Yes,NM,NM,Low,No,,,,Yes,China,Ventilated,NM,NM,15,15-21 days
+2017,72,F,5,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,Yes,,Yes,Croatia,Ventilated,NM,4-5 days,42,36+ days
+2015,32,M,2,Yes,NM,No,NM,NM,Levo,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,,,Yes,Taiwan,Ventilated,NM,1-3 days,20,15-21 days
+2012/2006,42,M,3,NM,NM,Yes,NM,NM,,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,,Yes,Japan,None,NM,1-3 days,15,15-21 days
+2017,39,M,4,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,,,Yes,Chile,Ventilated,NM,4-5 days,28,22-35 days
+2015,38,M,2,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,,,Yes,France/Laos,Ventilated,NM,1-3 days,20,15-21 days
+2024,49,M,4,NM,NM,NM,NM,NM,Pip-Taz,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,NM,Low,,,,,Yes,China,Ventilated,NM,4-5 days,34,22-35 days
+2012,60,M,2,NM,NM,Yes,NM,NM,,less than 1 day,Yes,Yes,Yes,NM,NM,NM,Yes,NM,Low,,,,,Yes,Australia,Ventilated,NM,1-3 days,5,0-7 days
+2014,58,M,,NM,NM,No,NM,NM,Pip-Taz,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,,Yes,UK,Ventilated,4-5 days,NM,42,36+ days
+1994,15,M,7,Yes,NM,No,NM,NM,,less than 1 day,Yes,Yes,NM,NM,NM,Yes,Yes,NM,Low,Yes,,,,Yes,Ireland,Not ventilated,NM,6-7 days,7,0-7 days
+1994,20,M,,Yes,NM,No,NM,NM,,less than 1 day,Yes,Yes,NM,NM,NM,Yes,Yes,NM,Low,,,,Yes,Yes,Ireland,NM,6-7 days,NM,1.5,0-7 days
+1994,39,F,,NM,NM,NM,Yes,NM,,less than 1 day,Yes,NM,NM,NM,NM,Yes,Yes,NM,Low,,,,,Yes,Ireland,NM,4-5 days,NM,,NM
+2013,49,M,,NM,NM,Yes,NM,NM,,less than 1 day,Yes,Yes,NM,NM,NM,Yes,Yes,No,Low,,,,,Yes,UK,Not ventilated,4-5 days,NM,10,8-14 days
+1955,33,M,3,Yes,NM,NM,NM,NM,,less than 1 day,Yes,NM,NM,NM,NM,NM,NM,NM,NM,,,,,Yes,UK,NM,1-3 days,1-3 days,7,0-7 days
+2023,73,M,4,NM,NM,NM,NM,NM,Pip-Taz,less than 1 day,Yes,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,Yes,,Yes,China,Ventilated,4-5 days,4-5 days,14,8-14 days
+2012,15,M,3,Yes,NM,Yes,NM,NM,,less than 1 day,Yes,Yes,NM,NM,NM,Yes,Yes,NM,Low,,,,,Yes,Aus/A.Samoa,NM,1-3 days,1-3 days,10,8-14 days
+2006/2010,54,M,5,NM,NM,NM,NM,NM,Cepfepime,less than 1 day,Yes,Yes,NM,NM,NM,Yes,Yes,NM,Low,,,,,Yes,Japan,Ventilated,4-5 days,4-5 days,14,8-14 days
+2000,63,M,3,NM,Yes,Yes,NM,NM,Co-trim,less than 1 day,NM,Yes,NM,NM,NM,NM,Yes,Yes,Low,,,,,Yes,USA,Ventilated,1-3 days,1-3 days,24,22-35 days
+2015,36,M,1,Yes,NM,NM,NM,Yes,Levo,greater than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,Yes,Yes,Yes,SL,Ventilated,1-3 days,1-3 days,5,0-7 days
+2025,37,M,5,NM,NM,NM,NM,Yes,,less than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,Yes,,Yes,Mexico,Ventilated,4-5 days,4-5 days,14,8-14 days
+2020,26,M,5,Yes,NM,NM,NM,NM,,NM,NM,Yes,NM,NM,NM,NM,NM,Yes,Low,,,,,Yes,Netherlands,NM,4-5 days,4-5 days,7,0-7 days
+2019,35,M,5,NM,NM,NM,Yes,NM,Sal/AZ/Met,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,Yes,,Yes,Greece,Ventilated,4-5 days,4-5 days,7,0-7 days
+1976,16,M,5,Yes,NM,NM,NM,NM,Cloxa,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,Yes,,,Yes,UK,Ventilated,4-5 days,4-5 days,9,8-14 days
+2008,25,M,,NM,NM,Yes,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,,Yes,Mexico,Ventilated,NM,NM,20,15-21 days
+2008,21,M,,NM,NM,NM,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,NM,Yes,NM,Low,,,,,Yes,Mexico,Ventilated,NM,NM,11,8-14 days
+2008,17,F,5,NM,NM,NM,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,NM,Normal,,,,,Yes,Mexico,Ventilated,4-5 days,4-5 days,17,15-21 days
+2012,22,M,4,NM,NM,NM,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,,Yes,Thailand/Netherlands,Not ventilated,4-5 days,4-5 days,6,0-7 days
+2014/16,54,FM,7,NM,NM,Yes,NM,Yes,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,Yes,Low,,,,,Yes,Malaysia,Ventilated,6-7 days,6-7 days,19,15-21 days
+2014/16,62,M,6,NM,NM,Yes,NM,Yes,,greater than 1 day,NM,Yes,NM,NM,NM,Yes,NM,Yes,Low,,,Yes,,Yes,Malaysia,Ventilated,6-7 days,6-7 days,14,8-14 days
+2014/16,31,M,7,NM,NM,Yes,NM,Yes,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,Yes,Low,,,Yes,,Yes,Malaysia,Ventilated,6-7 days,6-7 days,18,15-21 days
+2014/16,36,M,5,NM,NM,Yes,NM,Yes,,greater than 1 day,NM,Yes,NM,NM,NM,Yes,NM,Yes,Low,,,Yes,,Yes,Malaysia,Ventilated,4-5 days,4-5 days,10,8-14 days
+2014/16,40,M,7,NM,NM,Yes,NM,Yes,,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,Yes,Low,,,Yes,,Yes,Malaysia,Ventilated,6-7 days,6-7 days,18,15-21 days
+2006,,M,,NM,NM,NM,NM,NM,Augm/Cla,greater than 1 day,NM,Yes,NM,NM,NM,Yes,NM,Yes,NM,,,,,Yes,Austria/Thailand,Ventilated,NM,NM,26,22-35 days
+2023,29,M,4,NM,NM,NM,NM,Yes,Vanco,less than 1 day,NM,Yes,NM,NM,NM,Yes,NM,Yes,Low,,,,,Yes,Japan,Ventilated,4-5 days,4-5 days,21,15-21 days
+1990,51,M,4,Yes,NM,NM,NM,NM,,less than 1 day,Yes,NM,NM,NM,NM,Yes,Yes,Yes,NM,,,,,Yes,UK,None,4-5 days,4-5 days,23,22-35 days
+1990,21,M,4,Yes,NM,NM,NM,NM,,less than 1 day,Yes,NM,NM,NM,NM,Yes,Yes,NM,Low,,,,,Yes,UK,None,4-5 days,4-5 days,5,0-7 days
+1994,47,M,3,Yes,NM,NM,NM,NM,,less than 1 day,Yes,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,,,Yes,USA,Ventilated,1-3 days,1-3 days,60,36+ days
+1995,48,M,,Yes,NM,NM,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,Yes,Low,,,,,Yes,Netherlands,Ventilated,NM,NM,13,8-14 days
+1995,43,M,3,Yes,NM,NM,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,,Yes,Yes,Netherlands,Ventilated,1-3 days,1-3 days,12,8-14 days
+2001,27,M,5,Yes,NM,NM,NM,NM,,greater than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,,,Yes,Taiwan,Ventilated,4-5 days,4-5 days,20,15-21 days
+1985,55,M,8,Yes,NM,NM,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,,,Yes,Netherlands,Ventilated,8+ days,8+ days,,NM
+1989,23,M,5,NM,NM,NM,NM,NM,Erythrom,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,,Yes,Ireland,Ventilated,4-5 days,4-5 days,35,22-35 days
+2015,59,M,5,NM,NM,NM,NM,NM,Amoxi,less than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,,,Yes,UK,Ventilated,4-5 days,4-5 days,26,22-35 days
+1981,28,M,4,NM,NM,NM,NM,NM,Amoxi/Ery,less than 1 day,NM,Yes,NM,NM,NM,NM,Yes,NM,Normal,,,,Yes,Yes,SA,Ventilated,4-5 days,4-5 days,10,8-14 days
+1990,65,M,7,NM,NM,NM,NM,NM,Cefoxitin,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,Yes,Low,,,,,Yes,USA,Ventilated,6-7 days,6-7 days,14,8-14 days
+2015,38,M,5,Yes,NM,NM,NM,NM,,less than 1 day,NM,Yes,NM,NM,NM,NM,NM,Yes,Low,,,,,Yes,UK,Ventilated,4-5 days,4-5 days,,NM
+2015,16,M,5,NM,NM,NM,NM,NM,Cefotaxim,less than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,,,Yes,UK,Ventilated,4-5 days,4-5 days,10,8-14 days
+2025,69,M,5,NM,NM,NM,NM,NM,Pip-Taz,less than 1 day,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,Yes,,Yes,Spain,Ventilated,4-5 days,4-5 days,20,15-21 days
+2025,72,M,3,NM,NM,NM,NM,Yes,Moxiflox,less than 1 day,NM,Yes,NM,NM,NM,NM,Yes,Yes,Low,,,Yes,,Yes,Spain,Ventilated,4-5 days,1-3 days,21,15-21 days
+2005,55,F,7,NM,NM,Yes,Yes,NM,,greater than 1 day,NM,Yes,NM,NM,NM,NM,NM,NM,Low,,,,Yes,Yes,Turkey,NM,6-7 days,6-7 days,3,0-7 days
+2024,23,M,6,NM,NM,NM,NM,NM,Pip-Taz,NM,NM,Yes,NM,NM,NM,Yes,Yes,Yes,Low,,,NM,,Yes,Canada,Ventilated,6-7 days,6-7 days,45,36+ days
+2024,63,M,4,NM,Yes,NM,NM,NM,,NM,NM,Yes,NM,NM,NM,NM,NM,Yes,Low,,,NM,,Yes,Canada,Ventilated,4-5 days,4-5 days,,NM
+2012,28,M,2,NM,NM,Yes,NM,NM,,greater than 1 day,NM,Yes,Yes,Yes,NM,NM,Yes,NM,Low,,,,,Yes,Greece,Ventilated,1-3 days,1-3 days,7,0-7 days
+2012,57,M,10,NM,NM,Yes,NM,NM,,greater than 1 day,NM,Yes,Yes,Yes,NM,Yes,Yes,Yes,Low,,,,,Yes,Greece,Ventilated,8+ days,8+ days,34,22-35 days
+2012,80,M,2,NM,NM,Yes,NM,NM,,greater than 1 day,NM,Yes,Yes,Yes,NM,Yes,Yes,Yes,Low,,,,,Yes,Greece,Ventilated,1-3 days,1-3 days,12,8-14 days
+2012,58,M,4,NM,NM,Yes,NM,NM,,NM,NM,Yes,Yes,Yes,NM,Yes,Yes,Yes,Low,,,,Yes,Yes,Greece,Ventilated,4-5 days,4-5 days,7,0-7 days
+1998,36,FM,2,NM,NM,NM,NM,NM,Cipro,less than 1 day,NM,Yes,Yes,Yes,NM,Yes,Yes,NM,Low,,,,,Yes,USA,Not ventilated,1-3 days,1-3 days,12,8-14 days
+2003,29,FM,4,NM,NM,NM,NM,NM,Amoxycil,less than 1 day,NM,No,NM,NM,NM,Yes,Yes,No,NM,,,,,Yes,France,None,4-5 days,4-5 days,7,0-7 days
+2003,46,M,3,NM,NM,Yes,NM,NM,Azithro,less than 1 day,NM,Yes,Yes,Yes,NM,Yes,Yes,Yes,Normal,,,,,Yes,USA,Ventilated,8+ days,1-3 days,14,8-14 days
+1983,52,M,,NM,NM,NM,Yes,NM,Genta/Flagy,less than 1 day,NM,Yes,Yes,Yes,NM,NM,NM,Yes,Low,,,Yes,,Yes,UK,Ventilated,6-7 days,NM,21,15-21 days
