@@ -41,8 +41,7 @@ class RecordValue(Base):
         UUID(as_uuid=True), ForeignKey("field_definitions.id", ondelete="RESTRICT"), nullable=False, index=True
     )
     text_value: Mapped[str | None] = mapped_column(Text)
-    integer_value: Mapped[int | None] = mapped_column(Integer)
-    decimal_value: Mapped[Decimal | None] = mapped_column(Numeric)
+    number_value: Mapped[Decimal | None] = mapped_column(Numeric)
     boolean_value: Mapped[bool | None] = mapped_column(Boolean)
     date_value: Mapped[date | None] = mapped_column(Date)
     single_option_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -54,20 +53,3 @@ class RecordValue(Base):
     )
 
     record: Mapped[Record] = relationship(back_populates="values")
-    options: Mapped[list["RecordValueOption"]] = relationship(back_populates="record_value")
-
-
-class RecordValueOption(Base):
-    __tablename__ = "record_value_options"
-    __table_args__ = (
-        UniqueConstraint("record_value_id", "field_option_id", name="uq_record_value_option"),
-    )
-
-    record_value_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("record_values.id", ondelete="RESTRICT"), primary_key=True
-    )
-    field_option_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("field_options.id", ondelete="RESTRICT"), primary_key=True
-    )
-
-    record_value: Mapped[RecordValue] = relationship(back_populates="options")

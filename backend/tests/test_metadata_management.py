@@ -1,7 +1,7 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database.session import engine
@@ -58,9 +58,39 @@ def option(value: str, label: str | None = None) -> FieldOptionCreate:
     return FieldOptionCreate(option_value=value, display_label=label or value.title(), is_active=True)
 
 
+def test_only_five_field_types_exist(db: Session):
+    type_keys = set(db.scalars(select(FieldType.type_key)).all())
+    assert type_keys == {"text", "number", "date", "category", "boolean"}
+
+
+def test_existing_seed_fields_use_simplified_types(db: Session):
+    rows = {
+        row.field_key: row.type_key
+        for row in db.execute(
+            select(FieldDefinition.field_key, FieldType.type_key).join(FieldType, FieldType.id == FieldDefinition.field_type_id)
+        )
+    }
+    assert rows["year"] == "text"
+    assert rows["country"] == "text"
+    assert rows["age"] == "number"
+    assert rows["hospital_stay_days_cleaned"] == "number"
+    assert rows["sex"] == "category"
+    assert rows["antibiotic_ceftriaxone"] == "category"
+
+
+def test_no_active_field_uses_obsolete_type(db: Session):
+    count = db.scalar(
+        select(func.count())
+        .select_from(FieldDefinition)
+        .join(FieldType, FieldType.id == FieldDefinition.field_type_id)
+        .where(FieldDefinition.is_active.is_(True), FieldType.type_key.not_in({"text", "number", "date", "category", "boolean"}))
+    )
+    assert count == 0
+
+
 def test_create_categorical_field_with_initial_options_and_audit(db: Session):
     payload = FieldDefinitionCreateWithOptions(
-        field=field_payload(db, "single_category"),
+        field=field_payload(db, "category"),
         options=[option("mild", "Mild"), option("moderate", "Moderate")],
     )
     field = metadata_service.create_field_definition_with_options(db, payload)
@@ -74,7 +104,7 @@ def test_create_categorical_field_with_initial_options_and_audit(db: Session):
 
 def test_create_field_with_invalid_duplicate_option_rolls_back(db: Session):
     payload = FieldDefinitionCreateWithOptions.model_construct(
-        field=field_payload(db, "single_category"),
+        field=field_payload(db, "category"),
         options=[option("same", "Same"), option("same", "Other")],
     )
     with pytest.raises(ValueError):
@@ -84,7 +114,7 @@ def test_create_field_with_invalid_duplicate_option_rolls_back(db: Session):
 
 def test_duplicate_display_labels_are_rejected(db: Session):
     payload = FieldDefinitionCreateWithOptions.model_construct(
-        field=field_payload(db, "single_category"),
+        field=field_payload(db, "category"),
         options=[option("a", "Duplicate"), option("b", "duplicate")],
     )
     with pytest.raises(ValueError):
@@ -95,14 +125,14 @@ def test_add_option_to_existing_category_and_reject_numeric_field(db: Session):
     category = metadata_service.create_field_definition_with_options(
         db,
         FieldDefinitionCreateWithOptions(
-            field=field_payload(db, "single_category"),
+            field=field_payload(db, "category"),
             options=[option("base", "Base")],
         ),
     )
     created = metadata_service.create_field_option(db, category.id, option("new", "New"))
     assert created.option_value == "new"
 
-    numeric = metadata_service.create_field_definition(db, field_payload(db, "integer"))
+    numeric = metadata_service.create_field_definition(db, field_payload(db, "number"))
     with pytest.raises(ValueError, match="does not support"):
         metadata_service.create_field_option(db, numeric.id, option("bad", "Bad"))
 
@@ -110,7 +140,7 @@ def test_add_option_to_existing_category_and_reject_numeric_field(db: Session):
 def test_edit_activate_deactivate_option_and_audit(db: Session):
     field = metadata_service.create_field_definition_with_options(
         db,
-        FieldDefinitionCreateWithOptions(field=field_payload(db, "single_category"), options=[option("a", "A")]),
+        FieldDefinitionCreateWithOptions(field=field_payload(db, "category"), options=[option("a", "A")]),
     )
     opt = metadata_service.list_field_options(db, field.id)[0]
     updated = metadata_service.update_field_option(db, opt.id, FieldOptionUpdate(display_label="Alpha", is_active=False))
@@ -120,11 +150,11 @@ def test_edit_activate_deactivate_option_and_audit(db: Session):
     assert "category_deactivated" in actions
 
 
-def test_delete_unused_option_and_block_used_single_category_option(db: Session):
+def test_delete_unused_option_and_block_used_category_option(db: Session):
     field = metadata_service.create_field_definition_with_options(
         db,
         FieldDefinitionCreateWithOptions(
-            field=field_payload(db, "single_category"),
+            field=field_payload(db, "category"),
             options=[option("unused", "Unused"), option("used", "Used")],
         ),
     )
@@ -140,11 +170,38 @@ def test_delete_unused_option_and_block_used_single_category_option(db: Session)
         metadata_service.delete_field_option(db, used.id, DeleteConfirmation(confirmation_text="Used"))
 
 
-def test_delete_unused_multi_option_and_block_used_multi_option(db: Session):
+def test_old_multiple_category_type_is_not_available(db: Session):
+    assert db.scalar(select(FieldType).where(FieldType.type_key == "multiple_category")) is None
+
+
+def test_old_type_keys_are_rejected(db: Session):
+    old_type = FieldType(
+        type_key="legacy_integer",
+        display_name="Legacy Integer",
+        storage_kind="integer",
+        supports_options=False,
+        supports_min_max=True,
+        supports_decimal_places=False,
+        supports_multiple_values=False,
+        is_active=True,
+    )
+    db.add(old_type)
+    db.flush()
+    payload = FieldDefinitionCreate(
+        field_key=f"legacy_{uuid4().hex[:8]}",
+        display_name="Legacy",
+        field_type_id=old_type.id,
+        field_group_id=group_id(db),
+    )
+    with pytest.raises(ValueError, match="Unsupported field type"):
+        metadata_service.create_field_definition(db, payload)
+
+
+def test_category_remains_single_select(db: Session):
     field = metadata_service.create_field_definition_with_options(
         db,
         FieldDefinitionCreateWithOptions(
-            field=field_payload(db, "multiple_category"),
+            field=field_payload(db, "category"),
             options=[option("unused", "Unused"), option("used", "Used")],
         ),
     )
@@ -152,7 +209,7 @@ def test_delete_unused_multi_option_and_block_used_multi_option(db: Session):
     metadata_service.delete_field_option(db, unused.id, DeleteConfirmation(confirmation_text="Unused"))
     record_service.create_record(
         db,
-        RecordCreate(values=[FieldValueInput(field_key=field.field_key, value=[used.option_value])]),
+        RecordCreate(values=[FieldValueInput(field_key=field.field_key, value=used.option_value)]),
     )
     assert metadata_service.option_usage_count(db, used.id) == 1
     with pytest.raises(metadata_service.MetadataConflictError):
@@ -162,7 +219,7 @@ def test_delete_unused_multi_option_and_block_used_multi_option(db: Session):
 def test_delete_unused_field_with_options_and_confirmation(db: Session):
     field = metadata_service.create_field_definition_with_options(
         db,
-        FieldDefinitionCreateWithOptions(field=field_payload(db, "single_category"), options=[option("a", "A")]),
+        FieldDefinitionCreateWithOptions(field=field_payload(db, "category"), options=[option("a", "A")]),
     )
     with pytest.raises(ValueError):
         metadata_service.delete_field_definition(db, field.id, DeleteConfirmation(confirmation_text="wrong"))
@@ -172,7 +229,7 @@ def test_delete_unused_field_with_options_and_confirmation(db: Session):
 
 
 def test_block_field_deletion_when_records_use_it(db: Session):
-    field = metadata_service.create_field_definition(db, field_payload(db, "integer"))
+    field = metadata_service.create_field_definition(db, field_payload(db, "number"))
     record_service.create_record(db, RecordCreate(values=[FieldValueInput(field_key=field.field_key, value="7")]))
     assert metadata_service.field_usage_count(db, field.id) == 1
     with pytest.raises(metadata_service.MetadataConflictError):

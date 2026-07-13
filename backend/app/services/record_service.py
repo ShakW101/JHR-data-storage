@@ -2,12 +2,12 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.audit import RecordChangeLog
 from app.models.metadata import FieldDefinition, FieldOption
-from app.models.records import Record, RecordValue, RecordValueOption
+from app.models.records import Record, RecordValue
 from app.schemas.records import FieldValueInput, RecordCreate, RecordListItem, RecordListResponse, RecordUpdate
 from app.services.audit_service import write_record_log
 from app.validation.engine import MetadataValidator, NormalizedValue
@@ -24,23 +24,20 @@ def _next_identifier(db: Session) -> str:
 
 def _serialize_record_value(rv: RecordValue, field: FieldDefinition) -> Any:
     kind = field.field_type.storage_kind
-    if kind == "integer":
-        return rv.integer_value
-    if kind == "decimal":
-        return float(rv.decimal_value) if rv.decimal_value is not None else None
+    if kind == "number":
+        if rv.number_value is None:
+            return None
+        return format(rv.number_value, "f").rstrip("0").rstrip(".") or "0"
     if kind == "boolean":
         return rv.boolean_value
     if kind == "date":
         return rv.date_value.isoformat() if rv.date_value else None
-    if kind == "single_option":
+    if kind == "category":
         option = rv.single_option_id
         for configured in field.options:
             if configured.id == option:
                 return configured.display_label
         return None
-    if kind == "multiple_options":
-        option_ids = {item.field_option_id for item in rv.options}
-        return [opt.display_label for opt in field.options if opt.id in option_ids]
     return rv.text_value
 
 
@@ -77,9 +74,7 @@ def list_records(
     search: str | None = None,
     include_deleted: bool = False,
 ) -> RecordListResponse:
-    stmt: Select[tuple[Record]] = select(Record).options(
-        selectinload(Record.values).selectinload(RecordValue.options)
-    )
+    stmt: Select[tuple[Record]] = select(Record).options(selectinload(Record.values))
     count_stmt = select(func.count()).select_from(Record)
     if not include_deleted:
         stmt = stmt.where(Record.is_deleted.is_(False))
@@ -107,7 +102,7 @@ def get_record(db: Session, record_id: UUID) -> Record:
     stmt = (
         select(Record)
         .where(Record.id == record_id)
-        .options(selectinload(Record.values).selectinload(RecordValue.options))
+        .options(selectinload(Record.values))
     )
     record = db.scalar(stmt)
     if record is None:
@@ -197,34 +192,24 @@ def _apply_values(db: Session, record: Record, values: list[NormalizedValue], *,
 
 def _clear_storage(db: Session, rv: RecordValue) -> None:
     rv.text_value = None
-    rv.integer_value = None
-    rv.decimal_value = None
+    rv.number_value = None
     rv.boolean_value = None
     rv.date_value = None
     rv.single_option_id = None
-    if rv.id is not None:
-        db.execute(delete(RecordValueOption).where(RecordValueOption.record_value_id == rv.id))
-    rv.options = []
 
 
 def _set_storage(db: Session, rv: RecordValue, item: NormalizedValue) -> None:
     kind = item.storage_kind
     if kind == "text":
         rv.text_value = item.value
-    elif kind == "integer":
-        rv.integer_value = item.value
-    elif kind == "decimal":
-        rv.decimal_value = item.value
+    elif kind == "number":
+        rv.number_value = item.value
     elif kind == "boolean":
         rv.boolean_value = item.value
     elif kind == "date":
         rv.date_value = item.value
-    elif kind == "single_option":
+    elif kind == "category":
         rv.single_option_id = item.option_ids[0] if item.option_ids else None
-    elif kind == "multiple_options":
-        db.flush()
-        for option_id in item.option_ids or []:
-            rv.options.append(RecordValueOption(record_value_id=rv.id, field_option_id=option_id))
 
 
 def soft_delete_record(db: Session, record_id: UUID) -> Record:

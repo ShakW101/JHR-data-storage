@@ -42,21 +42,14 @@ class StubValidator(MetadataValidator):
         return self._fields
 
 
-def test_integer_validation_accepts_whole_numbers():
-    age = field("age", "integer", minimum_value=0, maximum_value=130)
+def test_number_validation_accepts_whole_numbers():
+    age = field("age", "number", minimum_value=0, maximum_value=130)
     result = StubValidator([age]).validate_payload({"age": "42"}, require_required_fields=False)
-    assert result[0].value == 42
+    assert result[0].value == Decimal("42")
 
 
-def test_integer_validation_rejects_decimal():
-    age = field("age", "integer")
-    with pytest.raises(ValidationFailure) as exc:
-        StubValidator([age]).validate_payload({"age": "42.5"}, require_required_fields=False)
-    assert exc.value.errors[0].error_code == "invalid_integer"
-
-
-def test_decimal_precision_and_range_validation():
-    stay = field("stay", "decimal", minimum_value=Decimal("0"), maximum_value=Decimal("90"), decimal_places=1)
+def test_number_precision_and_range_validation():
+    stay = field("stay", "number", minimum_value=Decimal("0"), maximum_value=Decimal("90"), decimal_places=1)
     with pytest.raises(ValidationFailure) as exc:
         StubValidator([stay]).validate_payload({"stay": "91.25"}, require_required_fields=False)
     codes = {error.error_code for error in exc.value.errors}
@@ -64,14 +57,14 @@ def test_decimal_precision_and_range_validation():
 
 
 def test_required_field_validation():
-    country = field("country", "single_option", is_required=True)
+    country = field("country", "category", is_required=True)
     with pytest.raises(ValidationFailure) as exc:
         StubValidator([country]).validate_payload({}, require_required_fields=True)
     assert exc.value.errors[0].error_code == "required"
 
 
 def test_category_option_must_be_configured_and_active():
-    sex = field("sex", "single_option", options=[option("M"), option("F", active=False)])
+    sex = field("sex", "category", options=[option("M"), option("F", active=False)])
     ok = StubValidator([sex]).validate_payload({"sex": "M"}, require_required_fields=False)
     assert ok[0].value == "M"
     with pytest.raises(ValidationFailure) as inactive:
@@ -83,7 +76,7 @@ def test_category_option_must_be_configured_and_active():
 
 
 def test_null_nm_no_are_distinct():
-    marker = field("marker", "single_option", options=[option("NM"), option("No")])
+    marker = field("marker", "category", options=[option("NM"), option("No")])
     result = StubValidator([marker]).validate_payload({"marker": "NM"}, require_required_fields=False)
     blank = StubValidator([marker]).validate_payload({"marker": ""}, require_required_fields=False)
     no = StubValidator([marker]).validate_payload({"marker": "No"}, require_required_fields=False)

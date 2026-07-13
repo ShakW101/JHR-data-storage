@@ -2,7 +2,7 @@
 
 ## Initial Seed
 
-The seed script reads the supplied cleaned CSV, trims strings, infers field definitions, creates category options, and creates records with identifiers such as `JHR-0001`.
+The seed script reads the supplied cleaned CSV, trims strings, infers field definitions using only Text, Number, Date, Category, and True/False, creates category options, and creates records with identifiers such as `JHR-0001`.
 
 It preserves:
 
@@ -12,6 +12,8 @@ It preserves:
 - `None` or `none` as distinct literal values
 
 It does not silently split combined country or antibiotic values.
+
+Dataset-specific overrides keep `Year` and `Country` as Text. Yes/No/NM fields remain Category because `NM` is a real third value, not missing data.
 
 ## Future Interactive Import
 

@@ -8,11 +8,11 @@ The supplied CSV has 79 rows and 31 columns. Headers end in `*`; the seed import
 
 Important inferred decisions:
 
-- `Year*` is `year_text`, not integer, because values include `2014/16`, `2012/2006`, and `2006/2010`.
-- `Age*` is integer with configurable seed constraints `0..130`.
-- `hospital_stay_days_cleaned*` is decimal because values include decimal day conversions.
-- `antibiotic_other*` is short text because cells include free-text combinations such as `Levo,MiNocycline`, `Genta/Flagy`, and `Sal/AZ/Met`.
-- `Country*` is initially a single-category field using existing cleaned values. Combined country handling is a future migration, not automatic v1 behavior.
+- `Year*` is Text, not Number, because values include `2014/16`, `2012/2006`, and `2006/2010`.
+- `Country*` is Text in the simplified model.
+- `Age*` is Number with configurable seed constraints `0..130`.
+- `hospital_stay_days_cleaned*` is Number because values include decimal day conversions.
+- `antibiotic_other*` is Text because cells include free-text combinations such as `Levo,MiNocycline`, `Genta/Flagy`, and `Sal/AZ/Met`.
 - Binned fields are imported as ordinary categorical fields and are not recomputed in v1.
 - All `tod_` fields are grouped under `Type of Deterioration`; the internal key keeps the `tod_` prefix and the display name removes it.
 - `NM`, `No`, `None`, and blank values are distinct. Blank means no value; `NM`, `No`, and `None` remain literal category values when configured.
@@ -23,8 +23,8 @@ The backend uses a typed EAV model:
 
 - `records` stores stable record metadata and one local `pdf_path`.
 - `field_types`, `field_groups`, `field_definitions`, and `field_options` describe the data model.
-- `record_values` stores typed values in integer, decimal, boolean, date, text, and single-option columns.
-- `record_value_options` stores multiple-category selections.
+- The application exposes only five field types: Text, Number, Date, Category, and True/False.
+- `record_values` stores typed values in text, numeric, date, boolean, and single-category option columns.
 - `record_change_log` records record, value, and PDF path changes.
 
 The React UI fetches metadata and dynamically renders forms, tables, details, and field-management screens. The backend independently validates every submitted value using database metadata.
@@ -121,9 +121,11 @@ npm test
 
 ## Adding Fields
 
-Use the Fields screen to create a new metadata row. Choose a generic field type, group, display order, required/nullability rules, min/max or decimal precision, and table/search/filter behavior.
+Use the Fields screen to create a new metadata row. Choose one of the five user-facing field types: Text, Number, Date, Category, or True/False.
 
-For `single_category` and `multiple_category` fields, the creation dialog shows a category-options editor. Add one or more option rows with stable internal values and display labels before saving. The backend creates the field and initial options in one transaction; if any option is blank or duplicated, the field is not partially created.
+For Category fields, the creation dialog shows a category-options editor. Add one or more option rows with stable internal values and display labels before saving. The backend creates the field and initial options in one transaction; if any option is blank or duplicated, the field is not partially created. Category currently stores one selected value per record.
+
+Number stores both whole numbers and decimal values in PostgreSQL `NUMERIC`. Decimal places and whole-number preference are validation/display settings, not separate field types.
 
 Direct SQL metadata edits are also supported. After inserting valid metadata rows, use the Refresh Metadata button in the UI. Direct inserts must satisfy database constraints and should not change field type for fields with existing values.
 
@@ -142,6 +144,14 @@ Permanent field deletion is destructive and appears in the field dialog danger z
 ## Metadata Auditing
 
 Metadata changes are written to `metadata_change_log`, including field creation, update, activation, deactivation, deletion, category creation, update, activation, deactivation, reordering, and deletion. Deletion audit rows preserve identifying snapshots such as field key, display name, option values, usage counts, and confirmation method.
+
+Field-type simplification is also audited with `field_type_migrated` rows. Generate the migration report with:
+
+```powershell
+cd backend
+$env:PYTHONPATH='.'
+python scripts\field_type_migration_report.py
+```
 
 ## PDF Paths
 

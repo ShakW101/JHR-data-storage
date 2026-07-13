@@ -1,6 +1,6 @@
 from app.models.audit import MetadataChangeLog, RecordChangeLog
 from app.models.metadata import FieldDefinition, FieldGroup, FieldOption, FieldType
-from app.models.records import Record, RecordValue, RecordValueOption
+from app.models.records import Record, RecordValue
 
 __all__ = [
     "FieldDefinition",
@@ -11,5 +11,4 @@ __all__ = [
     "Record",
     "RecordChangeLog",
     "RecordValue",
-    "RecordValueOption",
 ]

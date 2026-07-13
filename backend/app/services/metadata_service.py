@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.audit import MetadataChangeLog
 from app.models.metadata import FieldDefinition, FieldGroup, FieldOption, FieldType
-from app.models.records import RecordValue, RecordValueOption
+from app.models.records import RecordValue
 from app.schemas.metadata import (
     DeleteConfirmation,
     FieldDefinitionCreate,
@@ -27,19 +27,17 @@ class MetadataConflictError(ValueError):
 
 
 GENERIC_FIELD_TYPES = [
-    ("short_text", "Short text", "text", False, False, False, False),
-    ("long_text", "Long text", "text", False, False, False, False),
-    ("integer", "Integer", "integer", False, True, False, False),
-    ("decimal", "Decimal", "decimal", False, True, True, False),
-    ("boolean", "Boolean", "boolean", False, False, False, False),
-    ("single_category", "Single category", "single_option", True, False, False, False),
-    ("multiple_category", "Multiple category", "multiple_options", True, False, False, True),
+    ("text", "Text", "text", False, False, False, False),
+    ("number", "Number", "number", False, True, True, False),
     ("date", "Date", "date", False, False, False, False),
-    ("year_text", "Year-like text", "text", False, False, False, False),
-    ("duration", "Duration", "decimal", False, True, True, False),
-    ("file_path", "File path", "text", False, False, False, False),
+    ("category", "Category", "category", True, False, False, False),
+    ("boolean", "True/False", "boolean", False, False, False, False),
 ]
 
+SUPPORTED_FIELD_TYPE_KEYS = {item[0] for item in GENERIC_FIELD_TYPES}
+SUPPORTED_FIELD_TYPE_ORDER = {type_key: index for index, (type_key, *_rest) in enumerate(GENERIC_FIELD_TYPES)}
+
+OBSOLETE_FIELD_TYPE_MESSAGE = "Unsupported field type. Choose Text, Number, Date, Category, or True/False."
 
 def seed_field_types(db: Session) -> None:
     existing = {ft.type_key for ft in db.scalars(select(FieldType)).all()}
@@ -57,10 +55,21 @@ def seed_field_types(db: Session) -> None:
                     is_active=True,
                 )
             )
+        else:
+            field_type = db.scalar(select(FieldType).where(FieldType.type_key == type_key))
+            if field_type is not None:
+                field_type.display_name = display_name
+                field_type.storage_kind = storage_kind
+                field_type.supports_options = options
+                field_type.supports_min_max = minmax
+                field_type.supports_decimal_places = decimals
+                field_type.supports_multiple_values = multiple
+                field_type.is_active = True
 
 
 def list_field_types(db: Session) -> list[FieldType]:
-    return list(db.scalars(select(FieldType).order_by(FieldType.display_name)).all())
+    stmt = select(FieldType).where(FieldType.type_key.in_(SUPPORTED_FIELD_TYPE_KEYS))
+    return sorted(db.scalars(stmt).all(), key=lambda item: SUPPORTED_FIELD_TYPE_ORDER[item.type_key])
 
 
 def list_field_groups(db: Session) -> list[FieldGroup]:
@@ -135,6 +144,8 @@ def create_field_definition_with_options(db: Session, payload: FieldDefinitionCr
     field_type = db.get(FieldType, payload.field.field_type_id)
     if field_type is None or not field_type.is_active:
         raise ValueError("Active field type not found")
+    if field_type.type_key not in SUPPORTED_FIELD_TYPE_KEYS:
+        raise ValueError(OBSOLETE_FIELD_TYPE_MESSAGE)
     options = _validate_initial_options(field_type, payload.field.is_active, payload.options)
     try:
         field = FieldDefinition(**payload.field.model_dump())
@@ -179,6 +190,10 @@ def update_field_definition(db: Session, field_id: UUID, payload: FieldDefinitio
     if field is None:
         raise ValueError("Field not found")
     values = payload.model_dump(exclude_unset=True)
+    if "field_type_id" in values:
+        requested = db.get(FieldType, values["field_type_id"])
+        if requested is None or requested.type_key not in SUPPORTED_FIELD_TYPE_KEYS:
+            raise ValueError(OBSOLETE_FIELD_TYPE_MESSAGE)
     if "field_type_id" in values and values["field_type_id"] != field.field_type_id and field_has_values(db, field):
         raise ValueError("Field type cannot be changed after values exist. Deactivate and create a new field.")
     old = _field_snapshot(field)
@@ -363,13 +378,7 @@ def option_usage_count(db: Session, option_id: UUID) -> int:
     single = db.scalar(
         select(func.count(func.distinct(RecordValue.record_id))).where(RecordValue.single_option_id == option_id)
     ) or 0
-    multiple = db.scalar(
-        select(func.count(func.distinct(RecordValue.record_id)))
-        .select_from(RecordValueOption)
-        .join(RecordValue, RecordValue.id == RecordValueOption.record_value_id)
-        .where(RecordValueOption.field_option_id == option_id)
-    ) or 0
-    return int(single + multiple)
+    return int(single)
 
 
 def field_usage(db: Session, field_id: UUID) -> dict:

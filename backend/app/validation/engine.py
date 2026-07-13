@@ -107,24 +107,11 @@ class MetadataValidator:
         storage_kind = field.field_type.storage_kind
         if storage_kind == "text":
             return NormalizedValue(field, storage_kind, str(value).strip())
-        if storage_kind == "integer":
-            try:
-                if isinstance(value, bool):
-                    raise ValueError
-                text = str(value).strip()
-                if "." in text:
-                    raise ValueError
-                parsed = int(text)
-            except (TypeError, ValueError):
-                errors.append(_error(field, "invalid_integer", "Enter a whole number."))
-                return None
-            self._validate_min_max(field, Decimal(parsed), errors)
-            return NormalizedValue(field, storage_kind, parsed)
-        if storage_kind == "decimal":
+        if storage_kind == "number":
             try:
                 parsed = Decimal(str(value).strip())
             except (InvalidOperation, ValueError):
-                errors.append(_error(field, "invalid_decimal", "Enter a valid number."))
+                errors.append(_error(field, "invalid_number", "Enter a valid number."))
                 return None
             self._validate_min_max(field, parsed, errors)
             if field.decimal_places is not None and _decimal_places(parsed) > field.decimal_places:
@@ -149,27 +136,11 @@ class MetadataValidator:
                 errors.append(_error(field, "invalid_date", "Enter a date in YYYY-MM-DD format."))
                 return None
             return NormalizedValue(field, storage_kind, parsed)
-        if storage_kind == "single_option":
+        if storage_kind == "category":
             option = self._find_option(field, str(value).strip(), errors, require_active=True)
             if option is None:
                 return None
             return NormalizedValue(field, storage_kind, option.option_value, option_ids=[option.id])
-        if storage_kind == "multiple_options":
-            if not isinstance(value, list):
-                errors.append(_error(field, "invalid_multiple_options", "Choose one or more configured options."))
-                return None
-            option_ids = []
-            seen: set[str] = set()
-            for raw in value:
-                option_value = str(raw).strip()
-                if option_value in seen:
-                    errors.append(_error(field, "duplicate_option", f"Option '{option_value}' was selected twice."))
-                    continue
-                seen.add(option_value)
-                option = self._find_option(field, option_value, errors, require_active=True)
-                if option is not None:
-                    option_ids.append(option.id)
-            return NormalizedValue(field, storage_kind, list(seen), option_ids=option_ids)
         errors.append(_error(field, "unsupported_type", f"Unsupported storage kind '{storage_kind}'."))
         return None
 

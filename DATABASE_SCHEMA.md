@@ -7,9 +7,7 @@ erDiagram
   field_types ||--o{ field_definitions : types
   field_definitions ||--o{ field_options : configures
   field_definitions ||--o{ record_values : stores
-  field_options ||--o{ record_values : single_option
-  record_values ||--o{ record_value_options : has_many
-  field_options ||--o{ record_value_options : selected
+  field_options ||--o{ record_values : category_option
   records ||--o{ record_change_log : audits
   field_definitions ||--o{ record_change_log : audits_field
   field_definitions ||--o{ metadata_change_log : audited_by
@@ -48,8 +46,7 @@ erDiagram
     uuid record_id FK
     uuid field_definition_id FK
     text text_value
-    int integer_value
-    numeric decimal_value
+    numeric number_value
     boolean boolean_value
     date date_value
     uuid single_option_id FK
@@ -72,3 +69,5 @@ erDiagram
 Deletion is restrictive for research data. Records are soft-deleted. Fields and options that have values should be deactivated rather than deleted.
 
 `metadata_change_log` intentionally has no foreign key to metadata rows. This lets deletion audit entries survive after an unused field or option is permanently removed.
+
+The only supported field types are `text`, `number`, `date`, `category`, and `boolean`. `number_value` is PostgreSQL `NUMERIC`, so both whole-number and decimal values use exact decimal-compatible storage. Category currently stores one selected option via `single_option_id`.

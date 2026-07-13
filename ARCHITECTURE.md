@@ -1,13 +1,13 @@
 # Architecture
 
-The application is metadata-driven. Generic code understands storage kinds such as integer, decimal, text, boolean, date, single category, and multiple category. It does not know research-specific fields.
+The application is metadata-driven. Generic code understands five user-facing storage kinds: Text, Number, Date, Category, and True/False. It does not know research-specific fields.
 
 ## Flow
 
 1. The backend exposes field metadata through `/metadata/fields`.
 2. The frontend groups active fields by `field_group` and renders controls by `field_type.storage_kind`.
 3. Form submissions send `{ field_key, value }` pairs.
-4. The backend reloads metadata and validates type, required/null behavior, ranges, decimal places, uniqueness hooks, and category membership.
+4. The backend reloads metadata and validates type, required/null behavior, numeric ranges, decimal places, uniqueness hooks, and category membership.
 5. Values are stored in typed EAV tables.
 6. Actual changes are written to `record_change_log`.
 
@@ -29,6 +29,6 @@ FastAPI stores the path; it does not open files.
 
 ## Metadata Deletion Rules
 
-Category options are deleted only when usage is zero across both `record_values.single_option_id` and `record_value_options.field_option_id`. The backend checks usage in the delete transaction, and restrictive foreign keys protect against races.
+Category options are deleted only when usage is zero in `record_values.single_option_id`. The backend checks usage in the delete transaction, and restrictive foreign keys protect against races.
 
 Fields are permanently deleted only when no `record_values` rows reference them. Unused options are deleted with the unused field. Fields with record data must be deactivated instead.

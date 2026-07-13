@@ -2,14 +2,22 @@
 
 ## Creating Categorical Fields
 
-When the selected field type supports options, the field dialog shows a category editor. Add rows for each category with:
+The field selector intentionally exposes only five doctor-friendly types:
+
+- Text
+- Number
+- Date
+- Category
+- True/False
+
+When Category is selected, the field dialog shows a category editor. Add rows for each category with:
 
 - `option_value`: stable internal value
 - `display_label`: user-facing label
 - active/inactive state
 - ordering controls
 
-The backend trims values, rejects blanks, rejects duplicate option values, and rejects duplicate display labels case-insensitively. Active categorical fields require at least one option.
+The backend trims values, rejects blanks, rejects duplicate option values, and rejects duplicate display labels case-insensitively. Active Category fields require at least one option. Category currently stores one selected value per record.
 
 ## Managing Existing Options
 

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { FieldDialog } from "./FieldsPage";
@@ -8,15 +8,18 @@ import type { FieldDefinition, FieldType } from "../types/metadata";
 
 vi.mock("../api/client", () => ({
   api: {
+    createOption: vi.fn(),
+    updateOption: vi.fn(),
+    deleteOption: vi.fn(),
     metadataAudit: vi.fn().mockResolvedValue([]),
   },
 }));
 
 const singleType: FieldType = {
-  id: "single",
-  type_key: "single_category",
-  display_name: "Single category",
-  storage_kind: "single_option",
+  id: "category",
+  type_key: "category",
+  display_name: "Category",
+  storage_kind: "category",
   supports_options: true,
   supports_min_max: false,
   supports_decimal_places: false,
@@ -24,20 +27,11 @@ const singleType: FieldType = {
   is_active: true,
 };
 
-const multipleType: FieldType = {
-  ...singleType,
-  id: "multiple",
-  type_key: "multiple_category",
-  display_name: "Multiple category",
-  storage_kind: "multiple_options",
-  supports_multiple_values: true,
-};
-
-const integerType: FieldType = {
-  id: "integer",
-  type_key: "integer",
-  display_name: "Integer",
-  storage_kind: "integer",
+const numberType: FieldType = {
+  id: "number",
+  type_key: "number",
+  display_name: "Number",
+  storage_kind: "number",
   supports_options: false,
   supports_min_max: true,
   supports_decimal_places: false,
@@ -45,7 +39,18 @@ const integerType: FieldType = {
   is_active: true,
 };
 
+const textType: FieldType = { ...numberType, id: "text", type_key: "text", display_name: "Text", storage_kind: "text", supports_min_max: false };
+const dateType: FieldType = { ...numberType, id: "date", type_key: "date", display_name: "Date", storage_kind: "date", supports_min_max: false };
+const booleanType: FieldType = { ...numberType, id: "boolean", type_key: "boolean", display_name: "True/False", storage_kind: "boolean", supports_min_max: false };
+
 const groups = [{ id: "group", display_name: "General" }];
+
+beforeEach(() => {
+  vi.mocked(api.createOption).mockReset();
+  vi.mocked(api.updateOption).mockReset();
+  vi.mocked(api.deleteOption).mockReset();
+  vi.mocked(api.metadataAudit).mockResolvedValue([]);
+});
 
 function renderDialog(typeOptions: FieldType[], field: FieldDefinition | null = null, onSave = vi.fn()) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -60,18 +65,26 @@ function renderDialog(typeOptions: FieldType[], field: FieldDefinition | null = 
 }
 
 describe("FieldDialog category management", () => {
-  it("shows category editor for single category fields", () => {
-    renderDialog([singleType, integerType]);
-    expect(screen.getByText("Category Options")).toBeInTheDocument();
+  it("shows exactly the five supported field type labels", () => {
+    renderDialog([textType, numberType, dateType, singleType, booleanType]);
+    fireEvent.mouseDown(screen.getByLabelText("Field type"));
+    expect(screen.getAllByText("Text").length).toBeGreaterThan(0);
+    expect(screen.getByText("Number")).toBeInTheDocument();
+    expect(screen.getByText("Date")).toBeInTheDocument();
+    expect(screen.getByText("Category")).toBeInTheDocument();
+    expect(screen.getByText("True/False")).toBeInTheDocument();
+    expect(screen.queryByText("Single category")).not.toBeInTheDocument();
+    expect(screen.queryByText("Multiple category")).not.toBeInTheDocument();
+    expect(screen.queryByText("Integer")).not.toBeInTheDocument();
   });
 
-  it("shows category editor for multiple category fields", () => {
-    renderDialog([multipleType, integerType]);
+  it("shows category editor for category fields", () => {
+    renderDialog([singleType, numberType]);
     expect(screen.getByText("Category Options")).toBeInTheDocument();
   });
 
   it("does not show category editor for numeric fields", () => {
-    renderDialog([integerType, singleType]);
+    renderDialog([numberType, singleType]);
     expect(screen.queryByText("Category Options")).not.toBeInTheDocument();
   });
 
@@ -85,16 +98,45 @@ describe("FieldDialog category management", () => {
     fireEvent.change(values[1], { target: { value: "same" } });
     fireEvent.change(labels[0], { target: { value: "One" } });
     fireEvent.change(labels[1], { target: { value: "Two" } });
-    fireEvent.click(screen.getByText("Save"));
+    fireEvent.click(screen.getByText("Save and Close"));
     expect(screen.getByText("Category option values must be unique.")).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
   });
 
   it("displays usage counts and disables used option delete", async () => {
-    vi.mocked(api.metadataAudit).mockResolvedValue([]);
     renderDialog([singleType], existingField());
     expect(screen.getByText("18 records")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+  });
+
+  it("shows a newly added existing-field category without reopening the dialog", async () => {
+    vi.mocked(api.createOption).mockResolvedValue({
+      id: "severe-option",
+      field_definition_id: "field",
+      option_value: "severe",
+      display_label: "Severe",
+      display_order: 2,
+      is_active: true,
+      usage_count: 0,
+    });
+    renderDialog([singleType], existingField({ options: [] }));
+
+    fireEvent.change(screen.getByLabelText("Internal value"), { target: { value: "severe" } });
+    fireEvent.change(screen.getByLabelText("Display label"), { target: { value: "Severe" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add Category" }));
+
+    expect(await screen.findByDisplayValue("Severe")).toBeInTheDocument();
+  });
+
+  it("removes a deleted existing-field category without reopening the dialog", async () => {
+    vi.mocked(api.deleteOption).mockResolvedValue(undefined);
+    renderDialog([singleType], existingField({ options: [{ ...existingField().options[0], usage_count: 0 }] }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.change(screen.getByLabelText("Confirmation text"), { target: { value: "Moderate" } });
+    fireEvent.click(screen.getByRole("button", { name: "Permanently Delete" }));
+
+    await waitFor(() => expect(screen.queryByDisplayValue("Moderate")).not.toBeInTheDocument());
   });
 
   it("requires exact typed confirmation for field deletion", () => {

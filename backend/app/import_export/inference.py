@@ -1,6 +1,7 @@
 import re
 from collections import Counter
 from dataclasses import dataclass
+from datetime import date
 
 import pandas as pd
 
@@ -35,27 +36,30 @@ def infer_columns(df: pd.DataFrame) -> list[InferredColumn]:
         warnings: list[str] = []
         group_key = "type_of_deterioration" if key.startswith("tod_") else "general"
 
-        if key == "year":
-            field_type = "year_text"
-            warnings.append("Year contains combined values, so it is stored as year_text.")
+        if key in {"year", "country"}:
+            field_type = "text"
+            if key == "year":
+                warnings.append("Year contains combined values, so it is stored as Text.")
+            if key == "country":
+                warnings.append("Country is stored as Text in the simplified field-type model.")
         elif key == "age":
-            field_type = "integer"
+            field_type = "number"
         elif key == "hospital_stay_days_cleaned":
-            field_type = "decimal"
+            field_type = "number"
             warnings.append("Hospital stay may contain decimal day conversions.")
         elif key == "antibiotic_other":
-            field_type = "short_text"
+            field_type = "text"
             warnings.append("Free-text antibiotic combinations are not normalized in v1.")
-        elif _all_int(values):
-            field_type = "integer"
+        elif _all_date(values):
+            field_type = "date"
         elif _all_decimal(values):
-            field_type = "decimal"
+            field_type = "number"
         elif len(unique) <= 40:
-            field_type = "single_category"
+            field_type = "category"
         else:
-            field_type = "short_text"
+            field_type = "text"
 
-        options = unique if field_type == "single_category" else []
+        options = unique if field_type == "category" else []
         if key.startswith("tod_"):
             display = display.removeprefix("tod_").replace("_", " ").strip().capitalize()
         inferred.append(
@@ -78,3 +82,14 @@ def _all_int(values: list[str]) -> bool:
 
 def _all_decimal(values: list[str]) -> bool:
     return bool(values) and all(re.fullmatch(r"[+-]?(\d+\.\d*|\d*\.\d+|\d+)", v) for v in values)
+
+
+def _all_date(values: list[str]) -> bool:
+    if not values:
+        return False
+    for value in values:
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return False
+    return True

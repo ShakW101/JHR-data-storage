@@ -6,6 +6,7 @@ import { DynamicFieldControl } from "./DynamicFieldControl";
 import type { FieldDefinition } from "../types/metadata";
 
 function baseField(overrides: Partial<FieldDefinition>): FieldDefinition {
+  const storage = overrides.field_type?.storage_kind ?? "number";
   return {
     id: "field-1",
     field_key: "age",
@@ -21,9 +22,9 @@ function baseField(overrides: Partial<FieldDefinition>): FieldDefinition {
     is_filterable: false,
     field_type: {
       id: "type-1",
-      type_key: "integer",
-      display_name: "Integer",
-      storage_kind: "integer",
+      type_key: storage,
+      display_name: storage === "boolean" ? "True/False" : storage[0].toUpperCase() + storage.slice(1),
+      storage_kind: storage,
       supports_options: false,
       supports_min_max: true,
       supports_decimal_places: false,
@@ -41,9 +42,19 @@ function Harness({ field }: { field: FieldDefinition }) {
 }
 
 describe("DynamicFieldControl", () => {
-  it("renders integer inputs from metadata", () => {
+  it("renders number inputs from metadata", () => {
     render(<Harness field={baseField({})} />);
     expect(screen.getByLabelText("Age")).toHaveAttribute("type", "number");
+  });
+
+  it("renders text inputs from metadata", () => {
+    render(<Harness field={baseField({ field_type: { ...baseField({}).field_type, type_key: "text", storage_kind: "text" } })} />);
+    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "text");
+  });
+
+  it("renders date inputs from metadata", () => {
+    render(<Harness field={baseField({ field_type: { ...baseField({}).field_type, type_key: "date", storage_kind: "date" } })} />);
+    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "date");
   });
 
   it("renders category dropdowns from options", () => {
@@ -52,9 +63,9 @@ describe("DynamicFieldControl", () => {
       display_name: "Sex",
       field_type: {
         id: "type-2",
-        type_key: "single_category",
-        display_name: "Single category",
-        storage_kind: "single_option",
+        type_key: "category",
+        display_name: "Category",
+        storage_kind: "category",
         supports_options: true,
         supports_min_max: false,
         supports_decimal_places: false,
@@ -67,6 +78,11 @@ describe("DynamicFieldControl", () => {
     });
     render(<Harness field={field} />);
     expect(screen.getByLabelText("Sex")).toBeInTheDocument();
+  });
+
+  it("renders true false controls from metadata", () => {
+    render(<Harness field={baseField({ field_type: { ...baseField({}).field_type, type_key: "boolean", storage_kind: "boolean" } })} />);
+    expect(screen.getByLabelText("Age")).toBeInTheDocument();
   });
 
   it("marks required fields", () => {

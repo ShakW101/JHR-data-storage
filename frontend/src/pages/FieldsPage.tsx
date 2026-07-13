@@ -58,6 +58,7 @@ export function FieldsPage() {
   });
 
   const ready = fieldsQuery.data && typesQuery.data && groupsQuery.data;
+  const activeField = editing ? fieldsQuery.data?.find((field) => field.id === editing.id) ?? editing : null;
 
   return (
     <Stack spacing={2}>
@@ -107,12 +108,12 @@ export function FieldsPage() {
       {ready && (
         <FieldDialog
           open={creating || Boolean(editing)}
-          field={editing}
+          field={activeField}
           onClose={() => {
             setCreating(false);
             setEditing(null);
           }}
-          onSave={(field, options) => saveField.mutate({ id: editing?.id, field, options })}
+          onSave={(field, options) => saveField.mutate({ id: activeField?.id, field, options })}
           typeOptions={typesQuery.data}
           groupOptions={groupsQuery.data}
         />
@@ -142,6 +143,7 @@ export function FieldDialog({
   const [fieldDeleteText, setFieldDeleteText] = useState("");
   const [optionDeleteTarget, setOptionDeleteTarget] = useState<FieldOption | null>(null);
   const [optionDeleteText, setOptionDeleteText] = useState("");
+  const [managedOptions, setManagedOptions] = useState<FieldOption[]>(field?.options ?? []);
   const initial = useMemo(
     () => ({
       field_key: field?.field_key ?? "",
@@ -172,12 +174,16 @@ export function FieldDialog({
   const optionMutation = useMutation({
     mutationFn: ({ optionId, payload }: { optionId?: string; payload: FieldOptionPayload | Partial<FieldOptionPayload> }) =>
       optionId && field ? api.updateOption(field.id, optionId, payload) : api.createOption(field?.id ?? "", payload as FieldOptionPayload),
-    onSuccess: () => invalidateMetadata(queryClient),
+    onSuccess: (savedOption) => {
+      setManagedOptions((current) => sortOptions(upsertOption(current, savedOption)));
+      invalidateMetadata(queryClient);
+    },
     onError: (err) => setError(errorMessage(err)),
   });
   const deleteOptionMutation = useMutation({
     mutationFn: ({ option, confirmation }: { option: FieldOption; confirmation: string }) => api.deleteOption(field?.id ?? "", option.id, confirmation),
-    onSuccess: () => {
+    onSuccess: (_result, variables) => {
+      setManagedOptions((current) => current.filter((option) => option.id !== variables.option.id));
       setOptionDeleteTarget(null);
       setOptionDeleteText("");
       invalidateMetadata(queryClient);
@@ -201,6 +207,10 @@ export function FieldDialog({
     setFieldDeleteText("");
     setConfirmFieldDelete(false);
   }, [initial, open]);
+
+  useEffect(() => {
+    setManagedOptions(field?.options ?? []);
+  }, [field?.id, field?.options]);
 
   function update(key: string, value: unknown) {
     setForm((current) => ({ ...current, [key]: value }));
@@ -244,7 +254,7 @@ export function FieldDialog({
   }
 
   const fieldUsage = field?.usage_count ?? 0;
-  const fieldOptionCount = field?.options.length ?? draftOptions.length;
+  const fieldOptionCount = field ? managedOptions.length : draftOptions.length;
 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
@@ -299,7 +309,7 @@ export function FieldDialog({
 
           {supportsOptions && field && (
             <ExistingOptionsEditor
-              field={field}
+              field={{ ...field, options: managedOptions }}
               onAdd={(payload) => optionMutation.mutate({ payload })}
               onUpdate={(optionId, payload) => optionMutation.mutate({ optionId, payload })}
               onDelete={(option) => {
@@ -346,9 +356,8 @@ export function FieldDialog({
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={onClose}>Cancel</Button>
         <Button variant="contained" startIcon={<SaveIcon />} onClick={submit}>
-          Save
+          Save and Close
         </Button>
       </DialogActions>
       {field && (
@@ -497,6 +506,12 @@ function OptionRow({
   const [label, setLabel] = useState(option.display_label);
   const [order, setOrder] = useState(option.display_order);
   const usage = option.usage_count ?? 0;
+
+  useEffect(() => {
+    setLabel(option.display_label);
+    setOrder(option.display_order);
+  }, [option.display_label, option.display_order]);
+
   return (
     <TableRow>
       <TableCell>{option.option_value}</TableCell>
@@ -578,6 +593,17 @@ function normalizeDraftOptions(options: OptionDraft[]): FieldOptionPayload[] {
     display_order: index + 1,
     is_active: option.is_active,
   }));
+}
+
+function upsertOption(options: FieldOption[], savedOption: FieldOption) {
+  if (options.some((option) => option.id === savedOption.id)) {
+    return options.map((option) => (option.id === savedOption.id ? savedOption : option));
+  }
+  return [...options, savedOption];
+}
+
+function sortOptions(options: FieldOption[]) {
+  return [...options].sort((left, right) => left.display_order - right.display_order || left.display_label.localeCompare(right.display_label));
 }
 
 function errorMessage(error: unknown) {

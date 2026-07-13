@@ -1,11 +1,9 @@
 export type StorageKind =
   | "text"
-  | "integer"
-  | "decimal"
+  | "number"
   | "boolean"
   | "date"
-  | "single_option"
-  | "multiple_options";
+  | "category";
 
 export interface FieldType {
   id: string;

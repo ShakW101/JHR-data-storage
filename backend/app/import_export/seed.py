@@ -58,10 +58,10 @@ def seed_from_csv(db: Session, csv_path: Path, *, dry_run: bool = False) -> Seed
                 maximum_value=130 if info.field_key == "age" else None,
                 decimal_places=None,
                 unit="days" if "duration" in info.field_key or "stay" in info.field_key else None,
-                help_text="Year-like text; combined years are allowed." if info.field_key == "year" else None,
+                help_text="Text field; combined years are allowed." if info.field_key == "year" else None,
                 show_in_table=info.field_key in {"year", "age", "sex", "country", "death", "lepto_confirmed"},
-                is_searchable=info.field_type in {"short_text", "long_text", "year_text"},
-                is_filterable=info.field_type == "single_category",
+                is_searchable=info.field_type == "text",
+                is_filterable=info.field_type == "category",
             )
             db.add(field_def)
             db.flush()
@@ -69,7 +69,7 @@ def seed_from_csv(db: Session, csv_path: Path, *, dry_run: bool = False) -> Seed
             summary.fields_created += 1
         else:
             field_def = fields_by_key[info.field_key]
-            if info.field_type in {"decimal", "duration"} and field_def.decimal_places is not None:
+            if info.field_type == "number" and field_def.decimal_places is not None:
                 field_def.decimal_places = None
                 summary.warnings.append(f"{info.field_key}: relaxed decimal precision to preserve source values.")
         summary.options_created += _ensure_options(db, fields_by_key[info.field_key], info)
