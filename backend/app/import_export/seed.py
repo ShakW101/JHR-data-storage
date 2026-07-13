@@ -112,18 +112,29 @@ def seed_from_csv(db: Session, csv_path: Path, *, dry_run: bool = False) -> Seed
 
 def _ensure_groups(db: Session) -> None:
     existing = {fg.group_key for fg in db.scalars(select(FieldGroup)).all()}
-    if "general" not in existing:
-        db.add(FieldGroup(group_key="general", display_name="General", display_order=0, is_active=True))
-    if "type_of_deterioration" not in existing:
-        db.add(
-            FieldGroup(
-                group_key="type_of_deterioration",
-                display_name="Type of Deterioration",
-                description="Fields whose keys start with tod_. The prefix means Type of Deterioration.",
-                display_order=20,
-                is_active=True,
+    group_specs = [
+        ("patient_demographics", "Patient Demographics", "Patient age, sex, and country fields.", 10),
+        ("general", "General", None, 20),
+        ("antibiotics_given", "Antibiotics Given", "Antibiotics recorded as given in the source data.", 30),
+        ("steroids_given", "Steroids Given", "Steroids recorded as given in the source data.", 40),
+        (
+            "type_of_deterioration",
+            "Type of Deterioration",
+            "Fields whose keys start with tod_. The prefix means Type of Deterioration.",
+            50,
+        ),
+    ]
+    for group_key, display_name, description, display_order in group_specs:
+        if group_key not in existing:
+            db.add(
+                FieldGroup(
+                    group_key=group_key,
+                    display_name=display_name,
+                    description=description,
+                    display_order=display_order,
+                    is_active=True,
+                )
             )
-        )
 
 
 def _ensure_options(db: Session, field_def: FieldDefinition, info: InferredColumn) -> int:

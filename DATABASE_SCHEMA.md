@@ -11,6 +11,7 @@ erDiagram
   records ||--o{ record_change_log : audits
   field_definitions ||--o{ record_change_log : audits_field
   field_definitions ||--o{ metadata_change_log : audited_by
+  field_groups ||--o{ metadata_change_log : audited_by
 
   records {
     uuid id PK
@@ -39,6 +40,15 @@ erDiagram
     boolean show_in_table
     boolean is_searchable
     boolean is_filterable
+  }
+
+  field_groups {
+    uuid id PK
+    string group_key UK
+    string display_name
+    text description
+    int display_order
+    boolean is_active
   }
 
   record_values {
@@ -71,3 +81,5 @@ Deletion is restrictive for research data. Records are soft-deleted. Fields and 
 `metadata_change_log` intentionally has no foreign key to metadata rows. This lets deletion audit entries survive after an unused field or option is permanently removed.
 
 The only supported field types are `text`, `number`, `date`, `category`, and `boolean`. `number_value` is PostgreSQL `NUMERIC`, so both whole-number and decimal values use exact decimal-compatible storage. Category currently stores one selected option via `single_option_id`.
+
+Field groups are ordered by `display_order` and then display name. The initial groups are `patient_demographics`, `general`, `antibiotics_given`, `steroids_given`, and `type_of_deterioration`. A group can be permanently deleted only when no field definitions reference it; otherwise fields must be moved or the group deactivated.

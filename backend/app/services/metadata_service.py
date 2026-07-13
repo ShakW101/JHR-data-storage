@@ -13,6 +13,7 @@ from app.schemas.metadata import (
     FieldDefinitionCreateWithOptions,
     FieldDefinitionUpdate,
     FieldGroupCreate,
+    FieldGroupReorder,
     FieldGroupUpdate,
     FieldOptionCreate,
     FieldOptionUpdate,
@@ -38,6 +39,7 @@ SUPPORTED_FIELD_TYPE_KEYS = {item[0] for item in GENERIC_FIELD_TYPES}
 SUPPORTED_FIELD_TYPE_ORDER = {type_key: index for index, (type_key, *_rest) in enumerate(GENERIC_FIELD_TYPES)}
 
 OBSOLETE_FIELD_TYPE_MESSAGE = "Unsupported field type. Choose Text, Number, Date, Category, or True/False."
+GENERAL_GROUP_KEY = "general"
 
 def seed_field_types(db: Session) -> None:
     existing = {ft.type_key for ft in db.scalars(select(FieldType)).all()}
@@ -73,13 +75,22 @@ def list_field_types(db: Session) -> list[FieldType]:
 
 
 def list_field_groups(db: Session) -> list[FieldGroup]:
-    return list(db.scalars(select(FieldGroup).order_by(FieldGroup.display_order, FieldGroup.display_name)).all())
+    groups = list(db.scalars(select(FieldGroup).order_by(FieldGroup.display_order, FieldGroup.display_name)).all())
+    for group in groups:
+        group.field_count = field_group_usage_count(db, group.id)
+    return groups
 
 
 def create_field_group(db: Session, payload: FieldGroupCreate) -> FieldGroup:
-    group = FieldGroup(**payload.model_dump())
-    db.add(group)
-    db.flush()
+    values = payload.model_dump()
+    _validate_group_uniqueness(db, values["group_key"], values["display_name"])
+    group = FieldGroup(**values)
+    try:
+        db.add(group)
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise ValueError("A field group with this key already exists.") from exc
     write_metadata_log(
         db,
         entity_type="field_group",
@@ -90,6 +101,7 @@ def create_field_group(db: Session, payload: FieldGroupCreate) -> FieldGroup:
     )
     db.commit()
     db.refresh(group)
+    group.field_count = 0
     return group
 
 
@@ -97,21 +109,90 @@ def update_field_group(db: Session, group_id: UUID, payload: FieldGroupUpdate) -
     group = db.get(FieldGroup, group_id)
     if group is None:
         raise ValueError("Field group not found")
+    values = payload.model_dump(exclude_unset=True)
+    if "display_name" in values:
+        _validate_group_uniqueness(db, group.group_key, values["display_name"], exclude_group_id=group.id)
     old = _group_snapshot(group)
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    old_active = group.is_active
+    old_order = group.display_order
+    for key, value in values.items():
         setattr(group, key, value)
+    action = "field_group_updated"
+    if "is_active" in values and values["is_active"] is not old_active:
+        action = "field_group_activated" if values["is_active"] else "field_group_deactivated"
+    elif "display_order" in values and values["display_order"] != old_order:
+        action = "field_group_reordered"
     write_metadata_log(
         db,
         entity_type="field_group",
         entity_id=group.id,
         entity_key=group.group_key,
-        action="field_group_updated",
+        action=action,
         old_value=old,
         new_value=_group_snapshot(group),
     )
     db.commit()
     db.refresh(group)
+    group.field_count = field_group_usage_count(db, group.id)
     return group
+
+
+def reorder_field_groups(db: Session, payload: FieldGroupReorder) -> list[FieldGroup]:
+    if not payload.groups:
+        raise ValueError("At least one group is required for reordering.")
+    ids = [item.id for item in payload.groups]
+    if len(ids) != len(set(ids)):
+        raise ValueError("Group reorder payload contains duplicate group IDs.")
+    groups = {group.id: group for group in db.scalars(select(FieldGroup).where(FieldGroup.id.in_(ids))).all()}
+    missing = [group_id for group_id in ids if group_id not in groups]
+    if missing:
+        raise ValueError("One or more field groups were not found.")
+    for item in payload.groups:
+        group = groups[item.id]
+        if group.display_order == item.display_order:
+            continue
+        old = _group_snapshot(group)
+        group.display_order = item.display_order
+        write_metadata_log(
+            db,
+            entity_type="field_group",
+            entity_id=group.id,
+            entity_key=group.group_key,
+            action="field_group_reordered",
+            old_value=old,
+            new_value=_group_snapshot(group),
+        )
+    db.commit()
+    return list_field_groups(db)
+
+
+def delete_field_group(db: Session, group_id: UUID, confirmation: DeleteConfirmation) -> None:
+    group = db.get(FieldGroup, group_id)
+    if group is None:
+        raise ValueError("Field group not found")
+    if confirmation.confirmation_text != group.display_name:
+        raise ValueError("Confirmation text must exactly match the group display name.")
+    usage = field_group_usage_count(db, group.id)
+    if usage:
+        raise MetadataConflictError(
+            f"This group cannot be deleted because {usage} fields belong to it. Move those fields to another group before deleting it.",
+            usage_count=usage,
+        )
+    old = _group_snapshot(group, field_count=usage, confirmation_method="display_name")
+    try:
+        db.delete(group)
+        write_metadata_log(
+            db,
+            entity_type="field_group",
+            entity_id=group.id,
+            entity_key=group.group_key,
+            action="field_group_deleted",
+            old_value=old,
+        )
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        raise MetadataConflictError("This group cannot be deleted because fields reference it.") from exc
 
 
 def list_field_definitions(db: Session, include_inactive: bool = True) -> list[FieldDefinition]:
@@ -146,9 +227,11 @@ def create_field_definition_with_options(db: Session, payload: FieldDefinitionCr
         raise ValueError("Active field type not found")
     if field_type.type_key not in SUPPORTED_FIELD_TYPE_KEYS:
         raise ValueError(OBSOLETE_FIELD_TYPE_MESSAGE)
+    field_data = payload.field.model_dump()
+    field_data["field_group_id"] = _resolve_group_for_assignment(db, field_data.get("field_group_id")).id
     options = _validate_initial_options(field_type, payload.field.is_active, payload.options)
     try:
-        field = FieldDefinition(**payload.field.model_dump())
+        field = FieldDefinition(**field_data)
         db.add(field)
         db.flush()
         write_metadata_log(
@@ -196,13 +279,18 @@ def update_field_definition(db: Session, field_id: UUID, payload: FieldDefinitio
             raise ValueError(OBSOLETE_FIELD_TYPE_MESSAGE)
     if "field_type_id" in values and values["field_type_id"] != field.field_type_id and field_has_values(db, field):
         raise ValueError("Field type cannot be changed after values exist. Deactivate and create a new field.")
+    if "field_group_id" in values:
+        values["field_group_id"] = _resolve_group_for_assignment(db, values["field_group_id"]).id
     old = _field_snapshot(field)
+    old_group_id = field.field_group_id
     old_active = field.is_active
     for key, value in values.items():
         setattr(field, key, value)
     action = "field_updated"
     if "is_active" in values and values["is_active"] is not old_active:
         action = "field_activated" if values["is_active"] else "field_deactivated"
+    elif "field_group_id" in values and values["field_group_id"] != old_group_id:
+        action = "field_group_changed"
     write_metadata_log(
         db,
         entity_type="field_definition",
@@ -374,6 +462,12 @@ def field_usage_count(db: Session, field_id: UUID) -> int:
     ) or 0
 
 
+def field_group_usage_count(db: Session, group_id: UUID) -> int:
+    return db.scalar(
+        select(func.count()).select_from(FieldDefinition).where(FieldDefinition.field_group_id == group_id)
+    ) or 0
+
+
 def option_usage_count(db: Session, option_id: UUID) -> int:
     single = db.scalar(
         select(func.count(func.distinct(RecordValue.record_id))).where(RecordValue.single_option_id == option_id)
@@ -390,6 +484,10 @@ def field_usage(db: Session, field_id: UUID) -> dict:
 
 def option_usage(db: Session, option_id: UUID) -> dict:
     return {"option_id": option_id, "record_count": option_usage_count(db, option_id)}
+
+
+def field_group_usage(db: Session, group_id: UUID) -> dict:
+    return {"group_id": group_id, "field_count": field_group_usage_count(db, group_id)}
 
 
 def list_metadata_audit(
@@ -474,6 +572,31 @@ def _validate_option_uniqueness(
         raise ValueError("Option display label must be unique within the field.")
 
 
+def _validate_group_uniqueness(
+    db: Session, group_key: str, display_name: str, *, exclude_group_id: UUID | None = None
+) -> None:
+    stmt = select(FieldGroup)
+    if exclude_group_id is not None:
+        stmt = stmt.where(FieldGroup.id != exclude_group_id)
+    groups = list(db.scalars(stmt).all())
+    if any(group.group_key == group_key for group in groups):
+        raise ValueError("A field group with this key already exists.")
+    label = display_name.casefold()
+    if any(group.display_name.casefold() == label for group in groups):
+        raise ValueError("A field group with this display name already exists.")
+
+
+def _resolve_group_for_assignment(db: Session, group_id: UUID | None) -> FieldGroup:
+    group = db.get(FieldGroup, group_id) if group_id is not None else db.scalar(
+        select(FieldGroup).where(FieldGroup.group_key == GENERAL_GROUP_KEY)
+    )
+    if group is None:
+        raise ValueError("Active field group not found.")
+    if not group.is_active:
+        raise ValueError("Fields can only be assigned to an active group.")
+    return group
+
+
 def _field_snapshot(
     field: FieldDefinition,
     *,
@@ -529,8 +652,13 @@ def _option_snapshot(
     return data
 
 
-def _group_snapshot(group: FieldGroup) -> dict:
-    return {
+def _group_snapshot(
+    group: FieldGroup,
+    *,
+    field_count: int | None = None,
+    confirmation_method: str | None = None,
+) -> dict:
+    data = {
         "id": str(group.id),
         "group_key": group.group_key,
         "display_name": group.display_name,
@@ -538,3 +666,8 @@ def _group_snapshot(group: FieldGroup) -> dict:
         "display_order": group.display_order,
         "is_active": group.is_active,
     }
+    if field_count is not None:
+        data["field_count"] = field_count
+    if confirmation_method is not None:
+        data["confirmation_method"] = confirmation_method
+    return data

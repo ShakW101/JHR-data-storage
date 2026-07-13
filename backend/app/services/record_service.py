@@ -6,7 +6,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.audit import RecordChangeLog
-from app.models.metadata import FieldDefinition, FieldOption
+from app.models.metadata import FieldDefinition
 from app.models.records import Record, RecordValue
 from app.schemas.records import FieldValueInput, RecordCreate, RecordListItem, RecordListResponse, RecordUpdate
 from app.services.audit_service import write_record_log

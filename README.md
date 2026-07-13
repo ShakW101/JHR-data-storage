@@ -14,6 +14,7 @@ Important inferred decisions:
 - `hospital_stay_days_cleaned*` is Number because values include decimal day conversions.
 - `antibiotic_other*` is Text because cells include free-text combinations such as `Levo,MiNocycline`, `Genta/Flagy`, and `Sal/AZ/Met`.
 - Binned fields are imported as ordinary categorical fields and are not recomputed in v1.
+- Patient fields are grouped under `Patient Demographics`; antibiotic fields under `Antibiotics Given`; steroid fields under `Steroids Given`.
 - All `tod_` fields are grouped under `Type of Deterioration`; the internal key keeps the `tod_` prefix and the display name removes it.
 - `NM`, `No`, `None`, and blank values are distinct. Blank means no value; `NM`, `No`, and `None` remain literal category values when configured.
 
@@ -129,6 +130,22 @@ Number stores both whole numbers and decimal values in PostgreSQL `NUMERIC`. Dec
 
 Direct SQL metadata edits are also supported. After inserting valid metadata rows, use the Refresh Metadata button in the UI. Direct inserts must satisfy database constraints and should not change field type for fields with existing values.
 
+## Field Groups
+
+Groups are metadata rows in PostgreSQL, not frontend constants. The initial groups are ordered:
+
+1. Patient Demographics
+2. General
+3. Antibiotics Given
+4. Steroids Given
+5. Type of Deterioration
+
+Use the Groups screen to add, edit, activate/deactivate, reorder, or delete groups. Reordering writes numeric `display_order` values and immediately refreshes forms and record details. New and edited fields select from active groups; existing fields assigned to inactive groups remain readable.
+
+Permanent group deletion requires typing the group display name exactly and is allowed only when no fields reference the group. Move fields to another group first, or deactivate the group if historical organization should be preserved.
+
+The migration corrected supported system metadata from the old steroid typo form to `steroid_*` if it existed. This database already used the corrected steroid keys. It also found `antibiotic_meropenem` as the actual field key and preserved that stable key while displaying it as `Meropenem`.
+
 ## Categories
 
 Category values must exist in `field_options`. The backend rejects unconfigured or inactive options for new submissions. Historical records can still display inactive options. Referenced options should be deactivated, not deleted.
@@ -143,7 +160,7 @@ Permanent field deletion is destructive and appears in the field dialog danger z
 
 ## Metadata Auditing
 
-Metadata changes are written to `metadata_change_log`, including field creation, update, activation, deactivation, deletion, category creation, update, activation, deactivation, reordering, and deletion. Deletion audit rows preserve identifying snapshots such as field key, display name, option values, usage counts, and confirmation method.
+Metadata changes are written to `metadata_change_log`, including field-group creation, update, activation, deactivation, reordering, deletion, field movement between groups, field creation, update, activation, deactivation, deletion, category creation, update, activation, deactivation, reordering, and deletion. Deletion audit rows preserve identifying snapshots such as group key, field key, display name, option values, usage counts, and confirmation method.
 
 Field-type simplification is also audited with `field_type_migrated` rows. Generate the migration report with:
 

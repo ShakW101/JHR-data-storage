@@ -27,6 +27,7 @@ class FieldGroupRead(OrmModel):
     description: str | None = None
     display_order: int
     is_active: bool
+    field_count: int = 0
 
 
 class FieldGroupCreate(BaseModel):
@@ -36,12 +37,54 @@ class FieldGroupCreate(BaseModel):
     display_order: int = 0
     is_active: bool = True
 
+    @field_validator("group_key", "display_name")
+    @classmethod
+    def trim_required_text(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("Value cannot be blank.")
+        return trimmed
+
+    @field_validator("description")
+    @classmethod
+    def trim_optional_text(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else value
+
 
 class FieldGroupUpdate(BaseModel):
     display_name: str | None = None
     description: str | None = None
     display_order: int | None = None
     is_active: bool | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def trim_display_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("Display name cannot be blank.")
+        return trimmed
+
+    @field_validator("description")
+    @classmethod
+    def trim_description(cls, value: str | None) -> str | None:
+        return value.strip() if value is not None else value
+
+
+class FieldGroupOrderItem(BaseModel):
+    id: UUID
+    display_order: int
+
+
+class FieldGroupReorder(BaseModel):
+    groups: list[FieldGroupOrderItem]
+
+
+class FieldGroupUsageRead(BaseModel):
+    group_id: UUID
+    field_count: int
 
 
 class FieldOptionRead(OrmModel):

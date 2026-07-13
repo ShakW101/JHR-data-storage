@@ -24,6 +24,15 @@ export interface FieldGroup {
   description?: string | null;
   display_order: number;
   is_active: boolean;
+  field_count?: number;
+}
+
+export interface FieldGroupPayload {
+  group_key: string;
+  display_name: string;
+  description?: string | null;
+  display_order: number;
+  is_active: boolean;
 }
 
 export interface FieldOption {

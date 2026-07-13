@@ -29,6 +29,9 @@ export function App() {
           <Button component={RouterLink} to="/fields" startIcon={<TuneIcon />}>
             Fields
           </Button>
+          <Button component={RouterLink} to="/field-groups" startIcon={<TuneIcon />}>
+            Groups
+          </Button>
           <Button component={RouterLink} to="/csv-import" startIcon={<UploadFileIcon />}>
             CSV
           </Button>

@@ -11,6 +11,11 @@ from app.schemas.metadata import (
     DeleteConfirmation,
     FieldDefinitionCreate,
     FieldDefinitionCreateWithOptions,
+    FieldDefinitionUpdate,
+    FieldGroupCreate,
+    FieldGroupReorder,
+    FieldGroupUpdate,
+    FieldGroupOrderItem,
     FieldOptionCreate,
     FieldOptionUpdate,
 )
@@ -39,6 +44,12 @@ def type_id(db: Session, key: str):
 
 def group_id(db: Session):
     value = db.scalar(select(FieldGroup.id).where(FieldGroup.group_key == "general"))
+    assert value is not None
+    return value
+
+
+def group_id_by_key(db: Session, key: str):
+    value = db.scalar(select(FieldGroup.id).where(FieldGroup.group_key == key))
     assert value is not None
     return value
 
@@ -76,6 +87,120 @@ def test_existing_seed_fields_use_simplified_types(db: Session):
     assert rows["hospital_stay_days_cleaned"] == "number"
     assert rows["sex"] == "category"
     assert rows["antibiotic_ceftriaxone"] == "category"
+
+
+def test_expected_field_groups_and_migration_mappings(db: Session):
+    groups = {group.group_key: group for group in metadata_service.list_field_groups(db)}
+    assert list(groups)[:5] == [
+        "patient_demographics",
+        "general",
+        "antibiotics_given",
+        "steroids_given",
+        "type_of_deterioration",
+    ]
+    rows = {
+        row.field_key: (row.display_name, row.group_key)
+        for row in db.execute(
+            select(FieldDefinition.field_key, FieldDefinition.display_name, FieldGroup.group_key).join(
+                FieldGroup, FieldGroup.id == FieldDefinition.field_group_id
+            )
+        )
+    }
+    assert rows["age"] == ("Age", "patient_demographics")
+    assert rows["sex"] == ("Sex", "patient_demographics")
+    assert rows["country"] == ("Country", "patient_demographics")
+    assert rows["antibiotic_ceftriaxone"] == ("Ceftriaxone", "antibiotics_given")
+    assert rows["antibiotic_penicillin"] == ("Penicillin", "antibiotics_given")
+    assert rows["antibiotic_other"] == ("Other", "antibiotics_given")
+    meropenem_key = "antibiotic_meropenem" if "antibiotic_meropenem" in rows else "antibiotic_meropenum"
+    assert rows[meropenem_key][1] == "antibiotics_given"
+    assert rows["steroid_hydrocortisone"] == ("Hydrocortisone", "steroids_given")
+    assert rows["steroid_dexamethasone"] == ("Dexamethasone", "steroids_given")
+    assert rows["steroid_methylprednisolone"] == ("Methylprednisolone", "steroids_given")
+    assert all(group_key == "type_of_deterioration" for key, (_name, group_key) in rows.items() if key.startswith("tod_"))
+    assert not any("steriod" in key for key in rows)
+
+
+def test_group_crud_reorder_delete_and_audit(db: Session):
+    suffix = uuid4().hex[:8]
+    group = metadata_service.create_field_group(
+        db,
+        FieldGroupCreate(
+            group_key=f"test_group_{suffix}",
+            display_name=f"Test Group {suffix}",
+            description="Initial",
+            display_order=999,
+            is_active=True,
+        ),
+    )
+    assert group.field_count == 0
+    with pytest.raises(ValueError, match="key already exists"):
+        metadata_service.create_field_group(
+            db,
+            FieldGroupCreate(
+                group_key=group.group_key,
+                display_name=f"Other {suffix}",
+                display_order=1000,
+                is_active=True,
+            ),
+        )
+
+    updated = metadata_service.update_field_group(
+        db, group.id, FieldGroupUpdate(display_name=f"Renamed Group {suffix}", description="Changed", is_active=False)
+    )
+    assert updated.display_name == f"Renamed Group {suffix}"
+    assert updated.description == "Changed"
+    assert updated.is_active is False
+
+    reordered = metadata_service.reorder_field_groups(
+        db, FieldGroupReorder(groups=[FieldGroupOrderItem(id=group.id, display_order=5)])
+    )
+    assert any(item.id == group.id and item.display_order == 5 for item in reordered)
+
+    metadata_service.delete_field_group(db, group.id, DeleteConfirmation(confirmation_text=updated.display_name))
+    assert db.get(FieldGroup, group.id) is None
+    actions = db.scalars(select(MetadataChangeLog.action)).all()
+    assert "field_group_created" in actions
+    assert "field_group_deactivated" in actions
+    assert "field_group_reordered" in actions
+    assert "field_group_deleted" in actions
+
+
+def test_block_group_deletion_when_fields_reference_it(db: Session):
+    group = db.get(FieldGroup, group_id(db))
+    assert group is not None
+    usage = metadata_service.field_group_usage_count(db, group.id)
+    assert usage > 0
+    with pytest.raises(metadata_service.MetadataConflictError):
+        metadata_service.delete_field_group(db, group.id, DeleteConfirmation(confirmation_text=group.display_name))
+
+
+def test_field_reassignment_preserves_record_values_and_rejects_inactive_group(db: Session):
+    field = metadata_service.create_field_definition(db, field_payload(db, "number"))
+    record_service.create_record(db, RecordCreate(values=[FieldValueInput(field_key=field.field_key, value="7")]))
+    target = metadata_service.create_field_group(
+        db,
+        FieldGroupCreate(
+            group_key=f"target_group_{uuid4().hex[:8]}",
+            display_name=f"Target Group {uuid4().hex[:8]}",
+            display_order=500,
+            is_active=True,
+        ),
+    )
+    metadata_service.update_field_definition(db, field.id, FieldDefinitionUpdate(field_group_id=target.id))
+    assert metadata_service.field_usage_count(db, field.id) == 1
+
+    inactive = metadata_service.create_field_group(
+        db,
+        FieldGroupCreate(
+            group_key=f"inactive_group_{uuid4().hex[:8]}",
+            display_name=f"Inactive Group {uuid4().hex[:8]}",
+            display_order=501,
+            is_active=False,
+        ),
+    )
+    with pytest.raises(ValueError, match="active group"):
+        metadata_service.update_field_definition(db, field.id, FieldDefinitionUpdate(field_group_id=inactive.id))
 
 
 def test_no_active_field_uses_obsolete_type(db: Session):

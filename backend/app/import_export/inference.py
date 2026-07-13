@@ -34,7 +34,7 @@ def infer_columns(df: pd.DataFrame) -> list[InferredColumn]:
         values = [str(v).strip() for v in df[column].dropna().tolist() if str(v).strip() != ""]
         unique = sorted(Counter(values).keys())
         warnings: list[str] = []
-        group_key = "type_of_deterioration" if key.startswith("tod_") else "general"
+        group_key = group_key_for_field(key)
 
         if key in {"year", "country"}:
             field_type = "text"
@@ -62,6 +62,10 @@ def infer_columns(df: pd.DataFrame) -> list[InferredColumn]:
         options = unique if field_type == "category" else []
         if key.startswith("tod_"):
             display = display.removeprefix("tod_").replace("_", " ").strip().capitalize()
+        elif key.startswith("antibiotic_"):
+            display = display.removeprefix("antibiotic_").replace("_", " ").strip().title()
+        elif key.startswith("steroid_"):
+            display = display.removeprefix("steroid_").replace("_", " ").strip().title()
         inferred.append(
             InferredColumn(
                 source_column=column,
@@ -74,6 +78,26 @@ def infer_columns(df: pd.DataFrame) -> list[InferredColumn]:
             )
         )
     return inferred
+
+
+def group_key_for_field(key: str) -> str:
+    if key in {"age", "sex", "country"}:
+        return "patient_demographics"
+    if key in {
+        "antibiotic_penicillin",
+        "antibiotic_doxycycline",
+        "antibiotic_ceftriaxone",
+        "antibiotic_ampicillin",
+        "antibiotic_meropenum",
+        "antibiotic_meropenem",
+        "antibiotic_other",
+    }:
+        return "antibiotics_given"
+    if key in {"steroid_hydrocortisone", "steroid_dexamethasone", "steroid_methylprednisolone"}:
+        return "steroids_given"
+    if key.startswith("tod_"):
+        return "type_of_deterioration"
+    return "general"
 
 
 def _all_int(values: list[str]) -> bool:

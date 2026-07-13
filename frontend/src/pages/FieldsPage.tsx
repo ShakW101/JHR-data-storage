@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { Link as RouterLink } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -33,7 +34,7 @@ import SaveIcon from "@mui/icons-material/Save";
 
 import { api } from "../api/client";
 import { metadataKeys, useFieldGroups, useFieldTypes, useFields } from "../api/queries";
-import type { FieldDefinition, FieldOption, FieldOptionPayload, FieldType } from "../types/metadata";
+import type { FieldDefinition, FieldGroup, FieldOption, FieldOptionPayload, FieldType } from "../types/metadata";
 
 interface OptionDraft extends FieldOptionPayload {
   client_id: string;
@@ -68,6 +69,9 @@ export function FieldsPage() {
         </Typography>
         <Button startIcon={<RefreshIcon />} onClick={() => invalidateMetadata(queryClient)}>
           Refresh Metadata
+        </Button>
+        <Button component={RouterLink} to="/field-groups">
+          Groups
         </Button>
         <Button variant="contained" startIcon={<AddIcon />} onClick={() => setCreating(true)}>
           Create Field
@@ -135,7 +139,7 @@ export function FieldDialog({
   onClose: () => void;
   onSave: (field: Partial<FieldDefinition>, options: FieldOptionPayload[]) => void;
   typeOptions: FieldType[];
-  groupOptions: Array<{ id: string; display_name: string }>;
+  groupOptions: FieldGroup[];
 }) {
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -165,6 +169,11 @@ export function FieldDialog({
   const [draftOptions, setDraftOptions] = useState<OptionDraft[]>([]);
   const selectedType = typeOptions.find((type) => type.id === form.field_type_id);
   const supportsOptions = Boolean(selectedType?.supports_options);
+  const selectableGroups = useMemo(
+    () => groupOptions.filter((group) => group.is_active || group.id === field?.field_group_id),
+    [groupOptions, field?.field_group_id],
+  );
+  const currentGroup = groupOptions.find((group) => group.id === form.field_group_id);
   const audit = useQuery({
     queryKey: ["metadata-audit", field?.id],
     queryFn: () => api.metadataAudit("field_definition", field?.id),
@@ -274,13 +283,14 @@ export function FieldDialog({
               ))}
             </TextField>
             {field && <Alert severity="info">Field type changes are blocked by the backend once values exist.</Alert>}
-            <TextField select label="Group" value={form.field_group_id ?? ""} onChange={(event) => update("field_group_id", event.target.value)}>
-              {groupOptions.map((group) => (
+            <TextField select required label="Group" value={form.field_group_id ?? ""} onChange={(event) => update("field_group_id", event.target.value)}>
+              {selectableGroups.map((group) => (
                 <MenuItem key={group.id} value={group.id}>
-                  {group.display_name}
+                  {group.display_name}{group.is_active ? "" : " (inactive)"}
                 </MenuItem>
               ))}
             </TextField>
+            {currentGroup && !currentGroup.is_active && <Alert severity="warning">This field is assigned to an inactive group.</Alert>}
             <TextField label="Display order" type="number" value={form.display_order} onChange={(event) => update("display_order", Number(event.target.value))} />
             <TextField label="Help text" value={form.help_text} onChange={(event) => update("help_text", event.target.value)} />
             <Stack direction="row" flexWrap="wrap">

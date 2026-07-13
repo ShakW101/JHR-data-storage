@@ -8,6 +8,7 @@ import { api } from "../api/client";
 import { useFields } from "../api/queries";
 import { PdfControls } from "../components/PdfControls";
 import { formatValue } from "../dynamic-fields/valueFormatting";
+import type { FieldDefinition } from "../types/metadata";
 
 export function RecordDetailPage() {
   const { id = "" } = useParams();
@@ -24,6 +25,7 @@ export function RecordDetailPage() {
   });
 
   const record = recordQuery.data;
+  const groupedFields = record ? groupFieldsForDetails(fieldsQuery.data ?? [], record.values) : [];
 
   return (
     <Stack spacing={2}>
@@ -47,23 +49,48 @@ export function RecordDetailPage() {
             onChoose={(path) => updatePdf.mutateAsync(path).then(() => undefined)}
             onClear={() => clearPdf.mutateAsync().then(() => undefined)}
           />
-          <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
-            {(fieldsQuery.data ?? []).map((field) => {
-              const hasValue = record.values[field.field_key] !== undefined && record.values[field.field_key] !== "";
-              if (!field.is_active && !hasValue) return null;
-              return (
-                <Box key={field.id} sx={{ p: 1.5, bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
-                  <Typography variant="caption" color="text.secondary">
-                    {field.field_group?.display_name ?? "General"} {field.is_active ? "" : "(archived)"}
-                  </Typography>
-                  <Typography variant="subtitle2">{field.display_name}</Typography>
-                  <Typography>{formatValue(field, record.values[field.field_key]) || "Blank"}</Typography>
-                </Box>
-              );
-            })}
-          </Box>
+          {groupedFields.map((group) => (
+            <Stack key={group.key} spacing={1}>
+              <Typography variant="h6">{group.name}</Typography>
+              <Box sx={{ display: "grid", gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" }, gap: 2 }}>
+                {group.fields.map((field) => (
+                  <Box key={field.id} sx={{ p: 1.5, bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
+                    <Typography variant="subtitle2">
+                      {field.display_name} {field.is_active ? "" : "(archived)"}
+                    </Typography>
+                    <Typography>{formatValue(field, record.values[field.field_key]) || "Blank"}</Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Stack>
+          ))}
         </>
       )}
     </Stack>
   );
+}
+
+function groupFieldsForDetails(fields: FieldDefinition[], values: Record<string, unknown>) {
+  const groups = new Map<string, { key: string; name: string; order: number; fields: FieldDefinition[] }>();
+  for (const field of fields) {
+    const hasValue = values[field.field_key] !== undefined && values[field.field_key] !== "";
+    if (!field.is_active && !hasValue) continue;
+    const group = field.field_group;
+    const key = group?.id ?? "ungrouped";
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        name: group?.display_name ?? "General",
+        order: group?.display_order ?? Number.MAX_SAFE_INTEGER,
+        fields: [],
+      });
+    }
+    groups.get(key)?.fields.push(field);
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      fields: [...group.fields].sort((a, b) => a.display_order - b.display_order || a.display_name.localeCompare(b.display_name)),
+    }))
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 }

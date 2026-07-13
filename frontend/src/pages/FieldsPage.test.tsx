@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { FieldDialog } from "./FieldsPage";
-import type { FieldDefinition, FieldType } from "../types/metadata";
+import type { FieldDefinition, FieldGroup, FieldType } from "../types/metadata";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -43,7 +43,17 @@ const textType: FieldType = { ...numberType, id: "text", type_key: "text", displ
 const dateType: FieldType = { ...numberType, id: "date", type_key: "date", display_name: "Date", storage_kind: "date", supports_min_max: false };
 const booleanType: FieldType = { ...numberType, id: "boolean", type_key: "boolean", display_name: "True/False", storage_kind: "boolean", supports_min_max: false };
 
-const groups = [{ id: "group", display_name: "General" }];
+const groups: FieldGroup[] = [
+  {
+    id: "group",
+    group_key: "general",
+    display_name: "General",
+    description: null,
+    display_order: 20,
+    is_active: true,
+    field_count: 1,
+  },
+];
 
 beforeEach(() => {
   vi.mocked(api.createOption).mockReset();

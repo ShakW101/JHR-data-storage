@@ -2,6 +2,7 @@ import type {
   FieldCreateWithOptionsPayload,
   FieldDefinition,
   FieldGroup,
+  FieldGroupPayload,
   FieldOption,
   FieldOptionPayload,
   FieldType,
@@ -32,6 +33,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   fieldTypes: () => request<FieldType[]>("/metadata/field-types"),
   fieldGroups: () => request<FieldGroup[]>("/metadata/field-groups"),
+  createFieldGroup: (payload: FieldGroupPayload) =>
+    request<FieldGroup>("/metadata/field-groups", { method: "POST", body: JSON.stringify(payload) }),
+  updateFieldGroup: (id: string, payload: Partial<FieldGroupPayload>) =>
+    request<FieldGroup>(`/metadata/field-groups/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteFieldGroup: (id: string, confirmation_text: string) =>
+    request<void>(`/metadata/field-groups/${id}`, { method: "DELETE", body: JSON.stringify({ confirmation_text }) }),
+  reorderFieldGroups: (groups: Array<{ id: string; display_order: number }>) =>
+    request<FieldGroup[]>("/metadata/field-groups/reorder", { method: "POST", body: JSON.stringify({ groups }) }),
   fields: (includeInactive = true) =>
     request<FieldDefinition[]>(`/metadata/fields?include_inactive=${includeInactive}`),
   createField: (payload: Partial<FieldDefinition>) =>

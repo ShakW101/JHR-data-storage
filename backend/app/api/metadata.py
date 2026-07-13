@@ -12,8 +12,10 @@ from app.schemas.metadata import (
     FieldDefinitionRead,
     FieldDefinitionUpdate,
     FieldGroupCreate,
+    FieldGroupReorder,
     FieldGroupRead,
     FieldGroupUpdate,
+    FieldGroupUsageRead,
     FieldOptionCreate,
     FieldOptionRead,
     FieldOptionUpdate,
@@ -39,7 +41,10 @@ def field_groups(db: Session = Depends(get_db)) -> list:
 
 @router.post("/field-groups", response_model=FieldGroupRead)
 def create_group(payload: FieldGroupCreate, db: Session = Depends(get_db)):
-    return metadata_service.create_field_group(db, payload)
+    try:
+        return metadata_service.create_field_group(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": "invalid_group", "message": str(exc)}) from exc
 
 
 @router.patch("/field-groups/{group_id}", response_model=FieldGroupRead)
@@ -47,7 +52,33 @@ def update_group(group_id: UUID, payload: FieldGroupUpdate, db: Session = Depend
     try:
         return metadata_service.update_field_group(db, group_id, payload)
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail={"error_code": "invalid_group", "message": str(exc)}) from exc
+
+
+@router.delete("/field-groups/{group_id}", status_code=204)
+def delete_group(group_id: UUID, payload: DeleteConfirmation, db: Session = Depends(get_db)) -> None:
+    try:
+        metadata_service.delete_field_group(db, group_id, payload)
+    except metadata_service.MetadataConflictError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"error_code": "group_in_use", "message": str(exc), "usage_count": exc.usage_count},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": "invalid_confirmation", "message": str(exc)}) from exc
+
+
+@router.post("/field-groups/reorder", response_model=list[FieldGroupRead])
+def reorder_groups(payload: FieldGroupReorder, db: Session = Depends(get_db)) -> list:
+    try:
+        return metadata_service.reorder_field_groups(db, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": "invalid_group_order", "message": str(exc)}) from exc
+
+
+@router.get("/field-groups/{group_id}/usage", response_model=FieldGroupUsageRead)
+def group_usage(group_id: UUID, db: Session = Depends(get_db)) -> dict:
+    return metadata_service.field_group_usage(db, group_id)
 
 
 @router.get("/fields", response_model=list[FieldDefinitionRead])

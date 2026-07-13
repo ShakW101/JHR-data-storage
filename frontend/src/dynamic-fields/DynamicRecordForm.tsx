@@ -49,9 +49,9 @@ export function DynamicRecordForm({ fields, initialValues = {}, onSubmit }: Prop
   return (
     <Box component="form" onSubmit={handleSubmit(submit)}>
       <Stack spacing={3}>
-        {Object.entries(groups).map(([groupName, groupFields]) => (
-          <Stack key={groupName} spacing={2}>
-            <Typography variant="h6">{groupName}</Typography>
+        {groups.map((group) => (
+          <Stack key={group.key} spacing={2}>
+            <Typography variant="h6">{group.name}</Typography>
             <Box
               sx={{
                 display: "grid",
@@ -59,7 +59,7 @@ export function DynamicRecordForm({ fields, initialValues = {}, onSubmit }: Prop
                 gap: 2,
               }}
             >
-              {groupFields.map((field) => (
+              {group.fields.map((field) => (
                 <DynamicFieldControl key={field.id} field={field} control={control} error={apiErrors[field.field_key]} />
               ))}
             </Box>
@@ -78,11 +78,32 @@ export function DynamicRecordForm({ fields, initialValues = {}, onSubmit }: Prop
 }
 
 function groupFields(fields: FieldDefinition[]) {
-  return fields.reduce<Record<string, FieldDefinition[]>>((acc, field) => {
-    const group = field.field_group?.display_name ?? "General";
-    acc[group] = acc[group] ?? [];
-    acc[group].push(field);
-    acc[group].sort((a, b) => a.display_order - b.display_order);
-    return acc;
-  }, {});
+  const groups = new Map<
+    string,
+    {
+      key: string;
+      name: string;
+      order: number;
+      fields: FieldDefinition[];
+    }
+  >();
+  for (const field of fields) {
+    const group = field.field_group;
+    const key = group?.id ?? "ungrouped";
+    if (!groups.has(key)) {
+      groups.set(key, {
+        key,
+        name: group?.display_name ?? "General",
+        order: group?.display_order ?? Number.MAX_SAFE_INTEGER,
+        fields: [],
+      });
+    }
+    groups.get(key)?.fields.push(field);
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      fields: [...group.fields].sort((a, b) => a.display_order - b.display_order || a.display_name.localeCompare(b.display_name)),
+    }))
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
 }
