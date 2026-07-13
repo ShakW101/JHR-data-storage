@@ -1,0 +1,29 @@
+# CSV Import
+
+## Initial Seed
+
+The seed script reads the supplied cleaned CSV, trims strings, infers field definitions, creates category options, and creates records with identifiers such as `JHR-0001`.
+
+It preserves:
+
+- blank as no value
+- `NM` as a literal category where configured
+- `No` as explicit absence
+- `None` or `none` as distinct literal values
+
+It does not silently split combined country or antibiotic values.
+
+## Future Interactive Import
+
+The v1 UI includes a scaffold for a safer import workflow. The intended workflow is:
+
+1. Select CSV.
+2. Preview headers.
+3. Map columns to existing metadata fields or ignore columns.
+4. Preview parsed data.
+5. Validate all rows.
+6. Show row and field-specific errors.
+7. Import transactionally.
+8. Reject duplicate record identifiers when an identifier column is mapped.
+
+Ordinary imports should not create new fields unless the user explicitly enters a field-creation workflow.

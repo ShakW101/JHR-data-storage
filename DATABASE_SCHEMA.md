@@ -1,0 +1,74 @@
+# Database Schema
+
+```mermaid
+erDiagram
+  records ||--o{ record_values : has
+  field_groups ||--o{ field_definitions : groups
+  field_types ||--o{ field_definitions : types
+  field_definitions ||--o{ field_options : configures
+  field_definitions ||--o{ record_values : stores
+  field_options ||--o{ record_values : single_option
+  record_values ||--o{ record_value_options : has_many
+  field_options ||--o{ record_value_options : selected
+  records ||--o{ record_change_log : audits
+  field_definitions ||--o{ record_change_log : audits_field
+  field_definitions ||--o{ metadata_change_log : audited_by
+
+  records {
+    uuid id PK
+    string record_identifier UK
+    text pdf_path
+    timestamp created_at
+    timestamp updated_at
+    timestamp deleted_at
+    boolean is_deleted
+    int version
+  }
+
+  field_definitions {
+    uuid id PK
+    string field_key UK
+    string display_name
+    uuid field_type_id FK
+    uuid field_group_id FK
+    boolean is_required
+    boolean allow_null
+    boolean is_active
+    int display_order
+    numeric minimum_value
+    numeric maximum_value
+    int decimal_places
+    boolean show_in_table
+    boolean is_searchable
+    boolean is_filterable
+  }
+
+  record_values {
+    uuid id PK
+    uuid record_id FK
+    uuid field_definition_id FK
+    text text_value
+    int integer_value
+    numeric decimal_value
+    boolean boolean_value
+    date date_value
+    uuid single_option_id FK
+  }
+
+  metadata_change_log {
+    uuid id PK
+    string entity_type
+    uuid entity_id
+    string entity_key
+    string action
+    jsonb old_value_json
+    jsonb new_value_json
+    timestamp changed_at
+    string changed_by
+    string change_source
+  }
+```
+
+Deletion is restrictive for research data. Records are soft-deleted. Fields and options that have values should be deactivated rather than deleted.
+
+`metadata_change_log` intentionally has no foreign key to metadata rows. This lets deletion audit entries survive after an unused field or option is permanently removed.

@@ -1,0 +1,164 @@
+# JHR Record Manager
+
+A metadata-driven desktop research record manager for leptospirosis case records. The initial dataset is `data/cleaned_JHR_asterisk_columns_only.csv`, but the application is intentionally not built around hardcoded fields such as Age, Sex, Country, Fever, or Death. Fields, options, validation rules, grouping, display order, and table behavior live in database metadata.
+
+## CSV Inference Summary
+
+The supplied CSV has 79 rows and 31 columns. Headers end in `*`; the seed importer removes that marker for display names and stable field keys while preserving the original source column.
+
+Important inferred decisions:
+
+- `Year*` is `year_text`, not integer, because values include `2014/16`, `2012/2006`, and `2006/2010`.
+- `Age*` is integer with configurable seed constraints `0..130`.
+- `hospital_stay_days_cleaned*` is decimal because values include decimal day conversions.
+- `antibiotic_other*` is short text because cells include free-text combinations such as `Levo,MiNocycline`, `Genta/Flagy`, and `Sal/AZ/Met`.
+- `Country*` is initially a single-category field using existing cleaned values. Combined country handling is a future migration, not automatic v1 behavior.
+- Binned fields are imported as ordinary categorical fields and are not recomputed in v1.
+- All `tod_` fields are grouped under `Type of Deterioration`; the internal key keeps the `tod_` prefix and the display name removes it.
+- `NM`, `No`, `None`, and blank values are distinct. Blank means no value; `NM`, `No`, and `None` remain literal category values when configured.
+
+## Architecture
+
+The backend uses a typed EAV model:
+
+- `records` stores stable record metadata and one local `pdf_path`.
+- `field_types`, `field_groups`, `field_definitions`, and `field_options` describe the data model.
+- `record_values` stores typed values in integer, decimal, boolean, date, text, and single-option columns.
+- `record_value_options` stores multiple-category selections.
+- `record_change_log` records record, value, and PDF path changes.
+
+The React UI fetches metadata and dynamically renders forms, tables, details, and field-management screens. The backend independently validates every submitted value using database metadata.
+
+## Technology
+
+- Desktop: Tauri 2, Rust commands for PDF file choosing/opening
+- Frontend: React, TypeScript, Vite, Material UI, TanStack Query, TanStack Table-ready structure, React Hook Form, Zod-ready structure
+- Backend: Python 3.12 target, FastAPI, SQLAlchemy 2, Pydantic 2, Alembic, pandas
+- Database: PostgreSQL via Docker Compose
+- Tests: Pytest, Vitest, React Testing Library
+
+## Windows Setup
+
+Install:
+
+1. Git for Windows.
+2. Node.js LTS.
+3. Python 3.12.
+4. Rust toolchain with `rustup`.
+5. Microsoft C++ Build Tools for Tauri.
+6. Docker Desktop.
+
+Then:
+
+```powershell
+copy .env.example .env
+docker compose up -d
+
+cd backend
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e .[dev]
+alembic upgrade head
+$env:PYTHONPATH='.'
+python scripts\seed.py --csv ..\data\cleaned_JHR_asterisk_columns_only.csv
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+If the seed script cannot import `app` before the editable install is complete, run it with:
+
+```powershell
+$env:PYTHONPATH='.'
+python scripts\seed.py --csv ..\data\cleaned_JHR_asterisk_columns_only.csv
+```
+
+In another terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+For Tauri development:
+
+```powershell
+npm install
+npm --prefix frontend install
+npm --prefix frontend run build
+cd src-tauri
+cargo tauri dev
+```
+
+Version 1 expects PostgreSQL and FastAPI to run separately. The Tauri app is structured so a future packaged version can start a bundled backend process, but PostgreSQL is not embedded.
+
+## Seed Commands
+
+Dry run:
+
+```powershell
+cd backend
+python scripts\seed.py --csv ..\data\cleaned_JHR_asterisk_columns_only.csv --dry-run
+```
+
+Commit seed:
+
+```powershell
+cd backend
+python scripts\seed.py --csv ..\data\cleaned_JHR_asterisk_columns_only.csv
+```
+
+The seed is idempotent: it creates generic field types, groups, definitions, options, and records only when missing.
+
+## Running Tests
+
+```powershell
+cd backend
+pytest
+
+cd ..\frontend
+npm test
+```
+
+## Adding Fields
+
+Use the Fields screen to create a new metadata row. Choose a generic field type, group, display order, required/nullability rules, min/max or decimal precision, and table/search/filter behavior.
+
+For `single_category` and `multiple_category` fields, the creation dialog shows a category-options editor. Add one or more option rows with stable internal values and display labels before saving. The backend creates the field and initial options in one transaction; if any option is blank or duplicated, the field is not partially created.
+
+Direct SQL metadata edits are also supported. After inserting valid metadata rows, use the Refresh Metadata button in the UI. Direct inserts must satisfy database constraints and should not change field type for fields with existing values.
+
+## Categories
+
+Category values must exist in `field_options`. The backend rejects unconfigured or inactive options for new submissions. Historical records can still display inactive options. Referenced options should be deactivated, not deleted.
+
+Options can be added later from the field-management dialog. You can edit display labels, display order, and active state. `option_value` is treated as the stable internal identifier. Permanent option deletion requires typing the option display label exactly and is allowed only when the option usage count is zero. If an option is used by records, deletion is rejected and deactivation is recommended.
+
+## Field Deactivation And Deletion
+
+Deactivation is reversible: it hides the field from normal active workflows while preserving metadata and historical record values.
+
+Permanent field deletion is destructive and appears in the field dialog danger zone. It requires typing the field display name exactly. The backend independently checks usage at deletion time and rejects deletion when any record values use the field. Unused categorical fields delete their unused options in the same transaction.
+
+## Metadata Auditing
+
+Metadata changes are written to `metadata_change_log`, including field creation, update, activation, deactivation, deletion, category creation, update, activation, deactivation, reordering, and deletion. Deletion audit rows preserve identifying snapshots such as field key, display name, option values, usage counts, and confirmation method.
+
+## PDF Paths
+
+Each record stores one absolute local PDF path in `records.pdf_path`. PDFs are not uploaded, copied, rendered, or stored as binary data. Tauri restricts selection to PDFs and opens a saved path only after explicit user action. Absolute paths are machine-specific, so backups should include both the database and the external PDF folder structure.
+
+## Backups
+
+For Docker PostgreSQL:
+
+```powershell
+docker exec jhr-records-postgres pg_dump -U postgres jhr_records > jhr_records_backup.sql
+```
+
+Also back up the local PDFs referenced by `records.pdf_path`.
+
+## Known Limitations
+
+- The interactive future CSV mapping wizard is scaffolded but not fully implemented; the initial seed importer and CSV export are implemented.
+- Frontend filters are currently search/include-deleted plus dynamic table columns; richer per-field filter UI is a next step.
+- Rust was not available on PATH in this workspace during implementation, so Tauri compilation requires installing/configuring Rust locally.

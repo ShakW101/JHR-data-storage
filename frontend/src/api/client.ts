@@ -1,0 +1,78 @@
+import type {
+  FieldCreateWithOptionsPayload,
+  FieldDefinition,
+  FieldGroup,
+  FieldOption,
+  FieldOptionPayload,
+  FieldType,
+  MetadataAudit,
+} from "../types/metadata";
+import type { AuditLog, FieldValueInput, RecordDetail, RecordListResponse } from "../types/records";
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => response.text());
+    throw detail;
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  fieldTypes: () => request<FieldType[]>("/metadata/field-types"),
+  fieldGroups: () => request<FieldGroup[]>("/metadata/field-groups"),
+  fields: (includeInactive = true) =>
+    request<FieldDefinition[]>(`/metadata/fields?include_inactive=${includeInactive}`),
+  createField: (payload: Partial<FieldDefinition>) =>
+    request<FieldDefinition>("/metadata/fields", { method: "POST", body: JSON.stringify(payload) }),
+  createFieldWithOptions: (payload: FieldCreateWithOptionsPayload) =>
+    request<FieldDefinition>("/metadata/fields/with-options", { method: "POST", body: JSON.stringify(payload) }),
+  updateField: (id: string, payload: Partial<FieldDefinition>) =>
+    request<FieldDefinition>(`/metadata/fields/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteField: (id: string, confirmation_text: string) =>
+    request<void>(`/metadata/fields/${id}`, { method: "DELETE", body: JSON.stringify({ confirmation_text }) }),
+  createOption: (fieldId: string, payload: FieldOptionPayload) =>
+    request<FieldOption>(`/metadata/fields/${fieldId}/options`, { method: "POST", body: JSON.stringify(payload) }),
+  updateOption: (fieldId: string, optionId: string, payload: Partial<FieldOptionPayload>) =>
+    request<FieldOption>(`/metadata/fields/${fieldId}/options/${optionId}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deleteOption: (fieldId: string, optionId: string, confirmation_text: string) =>
+    request<void>(`/metadata/fields/${fieldId}/options/${optionId}`, { method: "DELETE", body: JSON.stringify({ confirmation_text }) }),
+  metadataAudit: (entityType?: string, entityId?: string) => {
+    const query = new URLSearchParams();
+    if (entityType) query.set("entity_type", entityType);
+    if (entityId) query.set("entity_id", entityId);
+    return request<MetadataAudit[]>(`/metadata/audit?${query}`);
+  },
+  records: (params: { page: number; pageSize: number; search?: string; includeDeleted?: boolean }) => {
+    const query = new URLSearchParams({
+      page: String(params.page),
+      page_size: String(params.pageSize),
+      include_deleted: String(params.includeDeleted ?? false),
+    });
+    if (params.search) query.set("search", params.search);
+    return request<RecordListResponse>(`/records?${query}`);
+  },
+  record: (id: string) => request<RecordDetail>(`/records/${id}`),
+  createRecord: (values: FieldValueInput[]) =>
+    request<RecordDetail>("/records", { method: "POST", body: JSON.stringify({ values }) }),
+  updateRecord: (id: string, values: FieldValueInput[], version: number) =>
+    request<RecordDetail>(`/records/${id}`, { method: "PATCH", body: JSON.stringify({ values, version }) }),
+  softDeleteRecord: (id: string) => request<RecordDetail>(`/records/${id}/soft-delete`, { method: "POST" }),
+  restoreRecord: (id: string) => request<RecordDetail>(`/records/${id}/restore`, { method: "POST" }),
+  updatePdf: (id: string, pdf_path: string) =>
+    request<RecordDetail>(`/records/${id}/pdf`, { method: "PUT", body: JSON.stringify({ pdf_path }) }),
+  clearPdf: (id: string) => request<RecordDetail>(`/records/${id}/pdf`, { method: "DELETE" }),
+  audit: (id: string) => request<AuditLog[]>(`/records/${id}/audit`),
+  exportCsvUrl: () => `${API_BASE_URL}/csv/export`,
+};

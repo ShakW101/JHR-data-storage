@@ -1,0 +1,76 @@
+import { render, screen } from "@testing-library/react";
+import { useForm } from "react-hook-form";
+import { describe, expect, it } from "vitest";
+
+import { DynamicFieldControl } from "./DynamicFieldControl";
+import type { FieldDefinition } from "../types/metadata";
+
+function baseField(overrides: Partial<FieldDefinition>): FieldDefinition {
+  return {
+    id: "field-1",
+    field_key: "age",
+    display_name: "Age",
+    field_type_id: "type-1",
+    is_required: false,
+    allow_null: true,
+    is_active: true,
+    display_order: 1,
+    is_unique: false,
+    show_in_table: true,
+    is_searchable: false,
+    is_filterable: false,
+    field_type: {
+      id: "type-1",
+      type_key: "integer",
+      display_name: "Integer",
+      storage_kind: "integer",
+      supports_options: false,
+      supports_min_max: true,
+      supports_decimal_places: false,
+      supports_multiple_values: false,
+      is_active: true,
+    },
+    options: [],
+    ...overrides,
+  };
+}
+
+function Harness({ field }: { field: FieldDefinition }) {
+  const { control } = useForm<Record<string, unknown>>({ defaultValues: { [field.field_key]: "" } });
+  return <DynamicFieldControl field={field} control={control} />;
+}
+
+describe("DynamicFieldControl", () => {
+  it("renders integer inputs from metadata", () => {
+    render(<Harness field={baseField({})} />);
+    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "number");
+  });
+
+  it("renders category dropdowns from options", () => {
+    const field = baseField({
+      field_key: "sex",
+      display_name: "Sex",
+      field_type: {
+        id: "type-2",
+        type_key: "single_category",
+        display_name: "Single category",
+        storage_kind: "single_option",
+        supports_options: true,
+        supports_min_max: false,
+        supports_decimal_places: false,
+        supports_multiple_values: false,
+        is_active: true,
+      },
+      options: [
+        { id: "m", field_definition_id: "field-1", option_value: "M", display_label: "M", display_order: 1, is_active: true },
+      ],
+    });
+    render(<Harness field={field} />);
+    expect(screen.getByLabelText("Sex")).toBeInTheDocument();
+  });
+
+  it("marks required fields", () => {
+    render(<Harness field={baseField({ is_required: true })} />);
+    expect(screen.getByLabelText(/Age/)).toBeRequired();
+  });
+});

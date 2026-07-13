@@ -1,0 +1,1116 @@
+You are to design and implement a complete metadata-driven research record management application.
+
+The application will manage leptospirosis-related case records currently stored in this CSV file:
+
+`data/cleaned_JHR_asterisk_columns_only.csv`
+
+Use the CSV as the initial dataset and as the basis for creating the initial field metadata, category options, and database seed data.
+
+Do not build a conventional hardcoded form where fields such as Age, Sex, Country, or Fever are individually defined in the frontend or backend. The system must be metadata-driven. The database must describe what fields exist, their data types, labels, validation constraints, categories, display order, grouping, and other behaviour.
+
+The frontend must fetch this metadata and dynamically generate record forms, tables, filters, and validation controls.
+
+# 1. Main purpose
+
+Build a desktop research record management application that allows a user to:
+
+* View all research records.
+* Search, sort, filter, and paginate records.
+* Open a detailed view of a record.
+* Add a new record.
+* Edit an existing record.
+* Soft-delete and restore records.
+* Associate one local PDF file path with each record.
+* Select a PDF using a native file chooser.
+* Open the PDF using the operating system’s default PDF reader.
+* Replace or clear the saved PDF path.
+* Add, edit, reorder, activate, and deactivate metadata-defined fields.
+* Add and manage category options for categorical fields.
+* Import records from CSV.
+* Export records to CSV.
+* View an audit history of record changes.
+* Add future research fields without changing field-specific frontend code.
+
+This is initially a single-user local desktop application. Do not add authentication in version 1, but organize the architecture so authentication could be introduced later.
+
+# 2. Required technology stack
+
+Use the following stack unless a technical incompatibility makes a minor adjustment necessary:
+
+## Desktop application
+
+* Tauri
+* Rust only for native desktop commands and Tauri integration
+* Native file chooser for selecting PDFs
+* Native shell or opener functionality for opening PDFs in the system-default PDF reader
+
+## Frontend
+
+* React
+* TypeScript
+* Vite
+* Material UI
+* React Router
+* TanStack Query
+* TanStack Table
+* React Hook Form
+* Zod
+
+## Backend
+
+* Python 3.12
+* FastAPI
+* SQLAlchemy 2.x
+* Pydantic 2.x
+* Alembic
+* pandas for CSV import and export
+
+## Database
+
+* PostgreSQL
+* Docker Compose for local development
+* Use PostgreSQL constraints, indexes, transactions, and foreign keys appropriately
+
+## Testing
+
+* Pytest for backend tests
+* React Testing Library and Vitest for frontend tests
+* Include tests for metadata-driven validation, category enforcement, CSV import, audit logging, and PDF path handling
+
+# 3. Architectural requirement
+
+The application must use a metadata-driven architecture.
+
+The software must not hardcode the current research fields.
+
+It is acceptable to hardcode generic control renderers for generic field types, such as:
+
+* integer
+* decimal
+* short text
+* long text
+* boolean
+* single category
+* multiple category
+* date
+* year-like text
+* duration
+* file path
+
+It is not acceptable to hardcode fields such as:
+
+* Age
+* Sex
+* Country
+* Fever
+* Platelet count
+* Death
+* Ceftriaxone
+
+The frontend must query the backend for field definitions and generate forms dynamically.
+
+The backend must also validate submitted values using the same database metadata. Frontend validation alone is not sufficient.
+
+# 4. Database design
+
+Implement a typed metadata-driven entity-attribute-value design.
+
+Do not add one physical SQL column to the records table for every research field.
+
+Adding a new research field should normally create metadata rows, not run `ALTER TABLE records ADD COLUMN`.
+
+Create at least the following database tables.
+
+## `records`
+
+Suggested columns:
+
+* `id`: UUID primary key
+* `record_identifier`: human-readable unique identifier such as `JHR-0001`
+* `pdf_path`: nullable text
+* `created_at`
+* `updated_at`
+* `deleted_at`: nullable timestamp for soft deletion
+* `is_deleted`: boolean
+* optional version number for optimistic concurrency
+
+The PDF path is a special record-level property and does not need to be represented as a dynamic research field.
+
+## `field_groups`
+
+Suggested columns:
+
+* `id`
+* `group_key`
+* `display_name`
+* `description`
+* `display_order`
+* `is_active`
+
+Use this to organize fields into sections in record forms.
+
+Create a group named:
+
+`Type of Deterioration`
+
+All fields whose internal key starts with `tod_` belong to this group.
+
+The prefix `tod_` means **Type of Deterioration**, not time of deterioration.
+
+For example:
+
+* `tod_fever` means Type of Deterioration: Fever
+* `tod_hypotension` means Type of Deterioration: Hypotension
+* `tod_tachycardia` means Type of Deterioration: Tachycardia
+* `tod_respiratory_distress_or_ards` means Type of Deterioration: Respiratory distress or ARDS
+* `tod_worsening_renal_failure` means Type of Deterioration: Worsening renal failure
+
+The display names should omit the `tod_` prefix, while the internal keys should retain it.
+
+## `field_types`
+
+Suggested columns:
+
+* `id`
+* `type_key`
+* `display_name`
+* `storage_kind`
+* `supports_options`
+* `supports_min_max`
+* `supports_decimal_places`
+* `supports_multiple_values`
+* `is_active`
+
+Seed generic types such as:
+
+* `short_text`
+* `long_text`
+* `integer`
+* `decimal`
+* `boolean`
+* `single_category`
+* `multiple_category`
+* `date`
+* `year_text`
+* `duration`
+
+## `field_definitions`
+
+Suggested columns:
+
+* `id`
+* `field_key`: stable, unique, database-safe internal key
+* `display_name`
+* `description`
+* `field_type_id`
+* `field_group_id`
+* `is_required`
+* `allow_null`
+* `is_active`
+* `display_order`
+* `default_value`
+* `minimum_value`
+* `maximum_value`
+* `decimal_places`
+* `placeholder`
+* `help_text`
+* `is_unique`
+* `show_in_table`
+* `is_searchable`
+* `is_filterable`
+* `created_at`
+* `updated_at`
+
+The field key must remain stable even when the display name changes.
+
+## `field_options`
+
+Suggested columns:
+
+* `id`
+* `field_definition_id`
+* `option_value`
+* `display_label`
+* `display_order`
+* `is_active`
+* `created_at`
+* `updated_at`
+
+Category values must come from this table.
+
+Do not allow a record to store a category value that is not configured for that field.
+
+Prevent deletion of an option that is already referenced by existing records. Allow it to be deactivated instead.
+
+## `record_values`
+
+Use strongly typed value columns.
+
+Suggested columns:
+
+* `id`
+* `record_id`
+* `field_definition_id`
+* `text_value`
+* `integer_value`
+* `decimal_value`
+* `boolean_value`
+* `date_value`
+* `single_option_id`
+* `created_at`
+* `updated_at`
+
+Add a unique constraint on:
+
+* `record_id`
+* `field_definition_id`
+
+Ensure only the storage column corresponding to the field type is populated.
+
+For multiple-category values, use a join table such as:
+
+## `record_value_options`
+
+* `record_value_id`
+* `field_option_id`
+
+Ensure selected options belong to the correct field.
+
+Use backend validation and database constraints wherever practical.
+
+## `record_change_log`
+
+Suggested columns:
+
+* `id`
+* `record_id`
+* `field_definition_id`: nullable for record-level changes such as PDF path updates
+* `action`
+* `old_value_json`
+* `new_value_json`
+* `changed_at`
+* `changed_by`: nullable or use a default local-user label
+* `change_source`
+
+Log at least:
+
+* record creation
+* value creation
+* value update
+* value clearing
+* record soft deletion
+* record restoration
+* PDF path selection
+* PDF path replacement
+* PDF path clearing
+
+## Optional metadata audit tables
+
+Field-definition and field-option changes should also be auditable. This may be handled with separate metadata audit tables or a general-purpose audit table.
+
+# 5. Data handling rules
+
+Preserve the distinction between:
+
+* blank or SQL null
+* `NM`
+* `No`
+* `none`
+
+Do not convert `NM` into `No`.
+
+Treat `NM` as an explicit category only where it exists in a categorical field.
+
+Blank means no value has been entered.
+
+`No` means the source explicitly reports absence.
+
+`none` must remain distinct where it has a separate domain meaning.
+
+Trim leading and trailing whitespace from imported strings.
+
+Do not silently invent values during import.
+
+Invalid values must be reported clearly.
+
+# 6. CSV import and initial seed
+
+Read the supplied CSV and create:
+
+* Initial field groups
+* Initial field definitions
+* Initial field options
+* Initial records
+* Initial record values
+
+The CSV contains the selected research fields only.
+
+Remove the trailing `*` from user-facing display names and internal keys.
+
+For example:
+
+* CSV header: `Age*`
+* field key: `age`
+* display name: `Age`
+
+Preserve the original source header in an optional `source_column_name` or import-alias field if useful.
+
+Infer initial field types carefully based on the actual CSV data.
+
+Do not infer a numeric type merely because most values look numeric if some legitimate values contain text.
+
+Known important decisions:
+
+## `Year`
+
+The Year field contains entries such as combined years.
+
+Use:
+
+* field type: `year_text` or `short_text`
+
+Do not store it as a strict integer.
+
+## Age
+
+Use an integer field.
+
+Infer sensible constraints from the dataset, but do not make a medically restrictive assumption that could reject valid future records. A configurable range such as 0 to 130 is acceptable.
+
+## Numeric duration fields
+
+Use integer or decimal according to the actual imported values.
+
+Hospital stay may contain decimal values due to conversions from hours to days.
+
+## Categorical fields
+
+Create `field_options` from the cleaned unique categories in the CSV.
+
+Preserve `NM` as an option where present.
+
+## `Country`
+
+Initially represent Country as a single-category field using the cleaned existing values.
+
+Do not attempt to split combined country values during the initial import.
+
+Design the metadata system so the type could later be replaced or migrated to a multi-category design.
+
+## `antibiotic_other`
+
+Because some cells may contain multiple antibiotics or free-text combinations, initially represent this as short text or long text unless the data is already fully normalized.
+
+Do not incorrectly force it into a single-category field.
+
+Document this decision in the README.
+
+## Binned fields
+
+Import existing binned fields as ordinary categorical fields.
+
+Do not automatically recompute them in version 1.
+
+Design the architecture so computed fields could be added later.
+
+## Type of deterioration fields
+
+All `tod_` fields must be grouped under:
+
+`Type of Deterioration`
+
+Use clean display labels without the prefix.
+
+# 7. Dynamic form behaviour
+
+The create-record and edit-record forms must be generated from active field metadata.
+
+Render controls according to field type.
+
+Examples:
+
+* integer → numeric input accepting whole numbers only
+* decimal → numeric input supporting configured decimal precision
+* short text → single-line input
+* long text → multiline input
+* boolean → select, switch, or radio group
+* single category → dropdown or searchable select
+* multiple category → multi-select
+* date → date picker
+* year text → text input with appropriate help text
+* duration → numeric input with metadata-defined unit information
+
+For numeric fields:
+
+* Prevent invalid keyboard input where practical
+* Still validate on submit
+* Enforce minimum and maximum values from metadata
+* Enforce integer versus decimal behaviour
+* Display clear validation messages
+
+For category fields:
+
+* Only allow active configured options
+* Existing records that reference inactive options must still display their historical value
+* Inactive options should not normally be offered for new selections
+
+Required fields must be clearly marked.
+
+Fields must appear according to group and display order.
+
+The frontend must not require code changes when a new field definition is inserted directly into the database.
+
+# 8. Record list screen
+
+Create a main records page with:
+
+* Dynamic table columns based on active field metadata
+* A fixed record identifier column
+* PDF availability indicator
+* Search
+* Sorting
+* Pagination
+* Dynamic filters
+* Column visibility selector
+* Create record button
+* View action
+* Edit action
+* Open PDF action
+* Soft-delete action
+* Restore option for deleted records
+* CSV export action
+
+Only fields with `show_in_table = true` should appear by default.
+
+The user must be able to show or hide additional columns.
+
+Avoid trying to show all fields simultaneously.
+
+For searches:
+
+* Search text fields where `is_searchable = true`
+* Support category filtering where `is_filterable = true`
+* Support numeric range filtering for numeric fields
+* Support null versus non-null filtering where useful
+
+Implement server-side pagination, filtering, and sorting rather than loading the entire database into the frontend.
+
+# 9. Record details screen
+
+Show:
+
+* Record identifier
+* PDF status and path
+* Open PDF button
+* All active fields grouped by metadata-defined sections
+* Field labels and formatted values
+* Created and updated dates
+* Audit history
+* Edit button
+* Soft-delete or restore action
+
+Inactive fields that already contain data should still be visible in a historical or archived-fields section.
+
+# 10. Field management screen
+
+Create an administrator-style screen for metadata management, even though version 1 has no login system.
+
+Allow the user to:
+
+* Create a field
+* Edit a field’s display name and descriptive metadata
+* Choose the field type
+* Choose a field group
+* Set required or optional
+* Set nullability
+* Set minimum and maximum values
+* Set decimal precision
+* Set display order
+* Set placeholder and help text
+* Choose whether the field appears in the record table
+* Choose whether it is searchable
+* Choose whether it is filterable
+* Activate or deactivate the field
+* Manage category options
+* Reorder category options
+* Activate or deactivate category options
+
+Do not physically delete fields that already have values.
+
+Allow deactivation.
+
+Changing a field type after values exist is dangerous.
+
+For version 1:
+
+* Prevent changing the field type once record values exist
+* Show a clear explanation
+* Do not attempt automatic migration
+
+Prevent changing a non-category field into a category field or vice versa when existing values are present.
+
+# 11. PDF handling
+
+Each record may have one manually selected local PDF path.
+
+The user must not type the path manually.
+
+Provide:
+
+* Choose PDF
+* Open PDF
+* Replace PDF
+* Clear PDF path
+
+Requirements:
+
+* Use the native Tauri file chooser
+* Restrict selection to PDF files
+* Save the returned absolute file path in `records.pdf_path`
+* Open the file using the operating system’s default PDF reader
+* Detect when the saved file no longer exists
+* Show a clear warning when the path is missing or inaccessible
+* Do not upload or copy the PDF into the database
+* Do not store PDF binary data
+* Do not attempt to render the PDF inside the application in version 1
+
+The backend should store and update the path, but native file existence checks and opening may be handled by Tauri commands.
+
+Ensure Tauri permissions are configured safely and minimally.
+
+# 12. CSV import screen
+
+Create a CSV import workflow that supports future imports, not only the initial seed.
+
+The workflow should include:
+
+* Native or browser file selection
+* Header preview
+* Mapping CSV columns to existing metadata fields
+* Option to ignore columns
+* Data preview
+* Validation before import
+* Clear invalid-row report
+* Row number and field-specific error messages
+* Transactional import
+* No partial import unless explicitly selected
+* Duplicate record handling strategy
+
+For version 1, use a safe duplicate strategy such as:
+
+* create all rows as new records unless a record identifier column is mapped
+* reject duplicate record identifiers
+
+Do not automatically create new field definitions during ordinary CSV import unless the user explicitly chooses a field-creation workflow.
+
+The initial seed script may create field definitions automatically from the supplied source CSV.
+
+# 13. CSV export
+
+Allow exporting:
+
+* All active records
+* Filtered records
+* Optionally selected records
+* Active fields by default
+* Optionally inactive fields that contain historical data
+
+Use field display names as CSV headers.
+
+Provide a setting or option to append `*` to headers only if specifically requested. Do not append it by default.
+
+Export categorical display values, not internal option IDs.
+
+Use a stable UTF-8 CSV encoding.
+
+# 14. API design
+
+Create clear REST endpoints for at least:
+
+## Metadata
+
+* list field groups
+* create and update field groups
+* list field types
+* list field definitions
+* create field definition
+* update field definition
+* activate or deactivate field definition
+* reorder fields
+* list field options
+* create field option
+* update field option
+* activate or deactivate field option
+* reorder options
+
+## Records
+
+* paginated record list
+* record details
+* create record
+* update record
+* soft-delete record
+* restore record
+* update PDF path
+* clear PDF path
+* record audit history
+
+## Import and export
+
+* preview CSV
+* validate CSV mapping
+* import CSV
+* export CSV
+
+Use service-layer logic rather than placing all business logic directly inside route functions.
+
+Use database transactions for record creation, record updates, field creation, and imports.
+
+# 15. Backend validation
+
+The backend must dynamically validate every submitted field value using database metadata.
+
+Validate:
+
+* field exists
+* field is active or permitted for historical edits
+* required value is present
+* nullability
+* correct type
+* integer versus decimal
+* minimum and maximum
+* decimal precision
+* valid category option
+* category option belongs to the field
+* option is active for new selections
+* uniqueness where configured
+* multiple-category values contain no duplicates
+
+Reject unknown field IDs or keys.
+
+Return structured validation errors containing:
+
+* field key
+* display name
+* error code
+* readable message
+
+Do not trust frontend validation.
+
+# 16. Database integrity
+
+Add appropriate:
+
+* primary keys
+* foreign keys
+* unique constraints
+* check constraints
+* indexes
+* cascading rules
+* restrictive deletion rules
+
+Important indexes include:
+
+* `record_values.record_id`
+* `record_values.field_definition_id`
+* unique record-field pair
+* `field_options.field_definition_id`
+* `records.record_identifier`
+* `records.is_deleted`
+* searchable text values where appropriate
+
+Avoid unsafe cascade deletion of historical research data.
+
+# 17. Audit behaviour
+
+On record update:
+
+* Compare submitted values with stored values
+* Only write and audit actual changes
+* Record old and new values in a structured JSON representation
+* Include category display values where helpful
+* Record PDF path changes
+* Record record deletion and restoration
+
+Provide an audit-history UI showing:
+
+* time
+* action
+* field
+* old value
+* new value
+
+Since version 1 is single-user, use a default actor such as `local_user`.
+
+# 18. Project structure
+
+Use a clean monorepo structure similar to:
+
+```text
+jhr-record-manager/
+├── frontend/
+│   ├── src/
+│   │   ├── api/
+│   │   ├── components/
+│   │   ├── dynamic-fields/
+│   │   ├── hooks/
+│   │   ├── pages/
+│   │   ├── schemas/
+│   │   ├── types/
+│   │   └── utils/
+│   ├── package.json
+│   └── vite.config.ts
+├── src-tauri/
+│   ├── src/
+│   ├── capabilities/
+│   └── tauri.conf.json
+├── backend/
+│   ├── app/
+│   │   ├── api/
+│   │   ├── core/
+│   │   ├── database/
+│   │   ├── models/
+│   │   ├── repositories/
+│   │   ├── schemas/
+│   │   ├── services/
+│   │   ├── validation/
+│   │   └── import_export/
+│   ├── alembic/
+│   ├── scripts/
+│   ├── tests/
+│   └── pyproject.toml
+├── data/
+│   └── cleaned_JHR_asterisk_columns_only.csv
+├── docker-compose.yml
+├── .env.example
+├── README.md
+└── Makefile or equivalent helper scripts
+```
+
+Copy the supplied CSV into the project’s `data` directory during setup, or configure the seed script to accept its path as a command-line argument.
+
+# 19. Developer setup
+
+Provide complete setup instructions for Windows.
+
+Include:
+
+* Git installation
+* Node.js LTS
+* Python 3.12
+* Rust toolchain
+* Microsoft C++ Build Tools required by Tauri
+* Docker Desktop or local PostgreSQL
+* npm install commands
+* Python virtual environment commands
+* backend dependency installation
+* environment file creation
+* Docker Compose startup
+* Alembic migration commands
+* database seed command
+* FastAPI startup
+* React development startup
+* Tauri development startup
+* test commands
+* production build command
+
+Create `.env.example` with variables such as:
+
+```env
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/jhr_records
+BACKEND_HOST=127.0.0.1
+BACKEND_PORT=8000
+VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+Do not commit secrets.
+
+# 20. Backend startup from desktop application
+
+For development, it is acceptable to start the backend separately.
+
+Document this clearly.
+
+Structure the Tauri app so a future packaged version could start a bundled backend process, but do not overcomplicate version 1 by embedding PostgreSQL.
+
+The initial supported workflow is:
+
+* PostgreSQL runs locally or through Docker
+* FastAPI runs locally
+* Tauri frontend connects to FastAPI
+
+# 21. Seed script
+
+Create an idempotent seed script.
+
+It should:
+
+* Create generic field types
+* Create field groups
+* Inspect the supplied CSV
+* Create field definitions
+* Create category options
+* Create records
+* Create typed record values
+* Assign identifiers such as `JHR-0001`
+* Leave PDF paths blank
+* Avoid duplicating data if accidentally run twice
+* Produce a readable summary
+
+The summary should report:
+
+* number of records created
+* number of field definitions created
+* number of options created
+* invalid values
+* skipped rows
+* warnings
+* inferred field types
+
+Create a dry-run option.
+
+Do not modify the source CSV.
+
+# 22. UI design
+
+Use a clean, professional research-data interface.
+
+Required pages:
+
+* Dashboard or records list
+* Record details
+* Add record
+* Edit record
+* Manage fields
+* Manage field groups
+* CSV import
+* Audit history
+* Settings or system information
+
+Use Material UI components.
+
+Provide:
+
+* loading indicators
+* empty states
+* confirmation dialogs
+* validation messages
+* error boundaries or clear API error handling
+* success notifications
+* accessible labels
+* keyboard-friendly controls
+
+Do not use excessive visual effects.
+
+Prioritize clarity and data integrity.
+
+# 23. Important behaviour for direct database edits
+
+The developer may add new metadata rows directly in PostgreSQL.
+
+The application must detect these changes when metadata is reloaded.
+
+Do not depend on a frontend-generated list of known field keys.
+
+Provide a refresh-metadata action or invalidate metadata queries after field changes.
+
+Document safe direct-database procedures.
+
+Explain that inserting metadata directly must still satisfy database constraints.
+
+# 24. Future extensibility
+
+Do not implement these features fully in version 1, but keep the design extensible for:
+
+* authentication and roles
+* computed fields
+* calculated bins
+* multiple PDFs per record
+* managed PDF library folder
+* cloud deployment
+* PDF text extraction
+* analytical dashboards
+* field dependencies
+* conditional visibility
+* richer validation rules
+* record relationships
+
+Include a `FUTURE_ENHANCEMENTS.md` file explaining how these could be added.
+
+# 25. Testing requirements
+
+Create meaningful automated tests.
+
+Backend tests should cover:
+
+* metadata field creation
+* dynamic integer validation
+* dynamic decimal validation
+* minimum and maximum validation
+* required-field validation
+* valid and invalid category option submission
+* category option belonging to another field
+* inactive option behaviour
+* record creation
+* record update
+* null value handling
+* distinction between null, `NM`, and `No`
+* soft deletion and restoration
+* audit log generation
+* CSV seed import
+* invalid CSV values
+* field type change prevention
+* option deletion prevention
+* PDF path update and clearing
+
+Frontend tests should cover:
+
+* dynamic rendering of integer input
+* dynamic rendering of category dropdown
+* required field display
+* form submission payload
+* backend validation error display
+* field management form
+* PDF chooser button integration abstraction
+* missing PDF warning
+* dynamic record-table columns
+
+Mock native Tauri functions in frontend tests.
+
+# 26. Documentation requirements
+
+Create a thorough README containing:
+
+* project overview
+* architecture
+* why a metadata-driven EAV model was used
+* technology stack
+* development prerequisites
+* setup instructions
+* database migration instructions
+* seed instructions
+* how to run the application
+* how to run tests
+* how to add a field through the UI
+* how to add a field directly through SQL
+* how categories work
+* how null, `NM`, `No`, and `none` differ
+* how PDF paths work
+* limitations of absolute local file paths
+* backup instructions
+* known limitations
+
+Also create:
+
+* `ARCHITECTURE.md`
+* `DATABASE_SCHEMA.md`
+* `CSV_IMPORT.md`
+* `FUTURE_ENHANCEMENTS.md`
+
+Include an entity-relationship diagram in Mermaid syntax.
+
+# 27. Implementation process
+
+Work in logical stages.
+
+1. Inspect the CSV and report its headers, inferred types, category values, and anomalies.
+2. Scaffold the monorepo.
+3. Create Docker Compose and PostgreSQL configuration.
+4. Create SQLAlchemy models and Alembic migrations.
+5. Implement metadata services and validation.
+6. Implement record CRUD and auditing.
+7. Implement CSV seed and import/export.
+8. Implement the React frontend.
+9. Implement dynamic form rendering.
+10. Implement dynamic record tables and filters.
+11. Implement metadata management screens.
+12. Implement Tauri PDF chooser and PDF opening.
+13. Add tests.
+14. Add documentation.
+15. Run all tests and correct failures.
+16. Provide a final completion report.
+
+Do not skip directly to UI work before the database and metadata validation architecture is working.
+
+# 28. Code quality
+
+Use:
+
+* type hints throughout Python
+* strict TypeScript settings
+* clear naming
+* service and repository layers where useful
+* reusable dynamic field components
+* centralized API client
+* structured error handling
+* database transactions
+* linting and formatting
+
+Recommended tools:
+
+* Ruff
+* Black or Ruff formatting
+* mypy where practical
+* ESLint
+* Prettier
+
+Do not create excessively large files.
+
+Avoid duplicated validation logic.
+
+Comment complex logic, but do not fill the codebase with unnecessary comments.
+
+# 29. Safety and data integrity
+
+This is research data.
+
+Prioritize:
+
+* no silent truncation
+* no silent type conversion
+* no accidental hard deletion
+* no uncontrolled category values
+* no partial record updates when validation fails
+* no partial CSV import when transactional import is selected
+* no unsafe SQL string construction
+* no path execution
+* no automatic opening of a PDF without an explicit user action
+
+Use parameterized SQL through SQLAlchemy.
+
+The PDF opener must only open the selected or stored file. Do not execute arbitrary commands built from the path.
+
+# 30. Final deliverables
+
+Produce a working repository containing:
+
+* PostgreSQL schema
+* Alembic migrations
+* FastAPI backend
+* React TypeScript frontend
+* Tauri desktop integration
+* CSV seed importer
+* CSV import/export interface
+* dynamic metadata-driven forms
+* dynamic record table
+* field-management interface
+* PDF chooser and PDF opener
+* audit logging
+* automated tests
+* Docker Compose
+* environment template
+* complete documentation
+
+At the end, provide:
+
+* a concise summary of what was implemented
+* the final project structure
+* exact commands to run it
+* exact commands to seed the supplied CSV
+* test results
+* any incomplete items
+* any design decisions that differ from this specification and why
+
+Do not claim a feature works unless it has been implemented and tested.
+
+Begin by inspecting the CSV and documenting the inferred field configuration before creating the database schema.
