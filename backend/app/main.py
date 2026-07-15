@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import import_export, metadata, records
+from app.api import import_export, metadata, records, settings as settings_api
 from app.core.config import get_settings
 
 
@@ -18,6 +18,7 @@ def create_app() -> FastAPI:
     app.include_router(metadata.router)
     app.include_router(records.router)
     app.include_router(import_export.router)
+    app.include_router(settings_api.router)
     return app
 
 

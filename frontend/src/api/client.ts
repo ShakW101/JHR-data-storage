@@ -8,17 +8,28 @@ import type {
   FieldType,
   MetadataAudit,
 } from "../types/metadata";
-import type { AuditLog, FieldValueInput, RecordDetail, RecordListResponse } from "../types/records";
+import type {
+  AuditLog,
+  FieldValueInput,
+  PdfStatus,
+  PdfStorageSettings,
+  PdfStorageTestResult,
+  RecordDetail,
+  RecordListResponse,
+} from "../types/records";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const isFormData = init?.body instanceof FormData;
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
+    headers: isFormData
+      ? init?.headers
+      : {
+          "Content-Type": "application/json",
+          ...(init?.headers ?? {}),
+        },
   });
   if (!response.ok) {
     const detail = await response.json().catch(() => response.text());
@@ -79,9 +90,20 @@ export const api = {
     request<RecordDetail>(`/records/${id}`, { method: "PATCH", body: JSON.stringify({ values, version }) }),
   softDeleteRecord: (id: string) => request<RecordDetail>(`/records/${id}/soft-delete`, { method: "POST" }),
   restoreRecord: (id: string) => request<RecordDetail>(`/records/${id}/restore`, { method: "POST" }),
-  updatePdf: (id: string, pdf_path: string) =>
-    request<RecordDetail>(`/records/${id}/pdf`, { method: "PUT", body: JSON.stringify({ pdf_path }) }),
+  storePdf: (id: string, file: File) => {
+    const body = new FormData();
+    body.append("file", file);
+    return request<PdfStatus>(`/records/${id}/pdf`, { method: "POST", body });
+  },
+  pdfStatus: (id: string) => request<PdfStatus>(`/records/${id}/pdf`),
+  openPdfContentUrl: (id: string) => `${API_BASE_URL}/records/${id}/pdf/content`,
+  openPdfSystem: (id: string) => request<void>(`/records/${id}/pdf/open-system`, { method: "POST" }),
   clearPdf: (id: string) => request<RecordDetail>(`/records/${id}/pdf`, { method: "DELETE" }),
+  pdfStorageSettings: () => request<PdfStorageSettings>("/settings/pdf-storage"),
+  updatePdfStorageSettings: (pdf_storage_directory: string) =>
+    request<PdfStorageSettings>("/settings/pdf-storage", { method: "PUT", body: JSON.stringify({ pdf_storage_directory }) }),
+  testPdfStorageSettings: (pdf_storage_directory: string) =>
+    request<PdfStorageTestResult>("/settings/pdf-storage/test", { method: "POST", body: JSON.stringify({ pdf_storage_directory }) }),
   audit: (id: string) => request<AuditLog[]>(`/records/${id}/audit`),
   exportCsvUrl: () => `${API_BASE_URL}/csv/export`,
 };

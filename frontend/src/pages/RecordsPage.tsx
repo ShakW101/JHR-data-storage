@@ -94,7 +94,7 @@ export function RecordsPage() {
             {recordsQuery.data?.items.map((record) => (
               <TableRow key={record.id} sx={{ opacity: record.is_deleted ? 0.58 : 1 }}>
                 <TableCell>{record.record_identifier}</TableCell>
-                <TableCell>{record.pdf_path ? "Available" : ""}</TableCell>
+                <TableCell>{record.pdf_status.status === "available" ? "Available" : record.pdf_status.status === "missing" ? "Missing" : ""}</TableCell>
                 {tableFields.map((field) => (
                   <TableCell key={field.id}>{formatValue(field, record.values[field.field_key])}</TableCell>
                 ))}

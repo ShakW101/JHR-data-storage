@@ -17,7 +17,11 @@ def export_records_csv(db: Session, *, include_deleted: bool = False) -> str:
     page = record_service.list_records(db, page=1, page_size=10000, include_deleted=include_deleted)
     rows = []
     for item in page.items:
-        row = {"Record Identifier": item.record_identifier, "PDF Path": item.pdf_path or ""}
+        row = {
+            "Record Identifier": item.record_identifier,
+            "Stored PDF": item.pdf_status.managed_filename or "",
+            "PDF Status": item.pdf_status.status,
+        }
         row.update(item.values)
         rows.append(row)
     output = StringIO()

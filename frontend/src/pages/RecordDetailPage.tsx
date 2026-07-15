@@ -1,4 +1,4 @@
-import { Link as RouterLink, useParams } from "react-router-dom";
+import { Link as RouterLink, useLocation, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
 import EditIcon from "@mui/icons-material/Edit";
@@ -12,11 +12,12 @@ import type { FieldDefinition } from "../types/metadata";
 
 export function RecordDetailPage() {
   const { id = "" } = useParams();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const fieldsQuery = useFields(true);
   const recordQuery = useQuery({ queryKey: ["record", id], queryFn: () => api.record(id), enabled: Boolean(id) });
   const updatePdf = useMutation({
-    mutationFn: (path: string) => api.updatePdf(id, path),
+    mutationFn: (file: File) => api.storePdf(id, file),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["record", id] }),
   });
   const clearPdf = useMutation({
@@ -26,6 +27,20 @@ export function RecordDetailPage() {
 
   const record = recordQuery.data;
   const groupedFields = record ? groupFieldsForDetails(fieldsQuery.data ?? [], record.values) : [];
+  const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const pdfWarning =
+    location.state && typeof location.state === "object" && "pdfWarning" in location.state
+      ? String((location.state as { pdfWarning?: unknown }).pdfWarning ?? "")
+      : "";
+
+  function openPdf() {
+    if (!record) return;
+    if (isTauri) {
+      api.openPdfSystem(record.id).catch(() => window.open(api.openPdfContentUrl(record.id), "_blank", "noopener,noreferrer"));
+      return;
+    }
+    window.open(api.openPdfContentUrl(record.id), "_blank", "noopener,noreferrer");
+  }
 
   return (
     <Stack spacing={2}>
@@ -45,10 +60,13 @@ export function RecordDetailPage() {
             </Button>
           </Stack>
           <PdfControls
-            path={record.pdf_path}
-            onChoose={(path) => updatePdf.mutateAsync(path).then(() => undefined)}
-            onClear={() => clearPdf.mutateAsync().then(() => undefined)}
+            recordIdentifier={record.record_identifier}
+            status={record.pdf_status}
+            onStore={(file) => updatePdf.mutateAsync(file).then(() => undefined)}
+            onRemove={() => clearPdf.mutateAsync().then(() => undefined)}
+            onOpen={openPdf}
           />
+          {pdfWarning && <Alert severity="warning">{pdfWarning}</Alert>}
           {groupedFields.map((group) => (
             <Stack key={group.key} spacing={1}>
               <Typography variant="h6">{group.name}</Typography>

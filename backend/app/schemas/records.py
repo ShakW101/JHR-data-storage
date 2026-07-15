@@ -22,14 +22,21 @@ class RecordUpdate(BaseModel):
     version: int | None = None
 
 
-class PdfPathUpdate(BaseModel):
-    pdf_path: str
+class PdfStatusRead(BaseModel):
+    status: str
+    managed_filename: str | None = None
+    original_filename: str | None = None
+    stored_at: datetime | None = None
+    file_size_bytes: int | None = None
+    checksum_sha256: str | None = None
+    exists: bool = False
+    can_open_in_system_reader: bool = True
 
 
 class RecordListItem(BaseModel):
     id: UUID
     record_identifier: str
-    pdf_path: str | None
+    pdf_status: PdfStatusRead
     is_deleted: bool
     created_at: datetime
     updated_at: datetime

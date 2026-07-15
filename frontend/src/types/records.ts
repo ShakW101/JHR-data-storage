@@ -6,7 +6,7 @@ export interface FieldValueInput {
 export interface RecordListItem {
   id: string;
   record_identifier: string;
-  pdf_path?: string | null;
+  pdf_status: PdfStatus;
   is_deleted: boolean;
   created_at: string;
   updated_at: string;
@@ -35,4 +35,32 @@ export interface AuditLog {
   changed_at: string;
   changed_by?: string | null;
   change_source: string;
+}
+
+export interface PdfStatus {
+  status: "not_selected" | "available" | "missing" | "error";
+  managed_filename?: string | null;
+  original_filename?: string | null;
+  stored_at?: string | null;
+  file_size_bytes?: number | null;
+  checksum_sha256?: string | null;
+  exists: boolean;
+  can_open_in_system_reader: boolean;
+}
+
+export interface PdfStorageSettings {
+  pdf_storage_directory: string;
+  max_pdf_size_bytes: number;
+  status: string;
+  message: string;
+  stored_pdf_count: number;
+  can_write: boolean;
+  updated_at?: string | null;
+}
+
+export interface PdfStorageTestResult {
+  status: string;
+  canonical_path?: string | null;
+  can_write: boolean;
+  message: string;
 }

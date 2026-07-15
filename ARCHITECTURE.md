@@ -25,13 +25,11 @@ Version 1 is single-user and stores `changed_by = local_user`. API routers and s
 
 ## Desktop Boundary
 
-Tauri only handles native PDF actions:
+Record PDF selection uses the browser-compatible HTML file input in both Chrome and Tauri. Tauri is not used to choose a record PDF.
 
-- choose a PDF through a native dialog
-- check whether a stored path exists
-- open a stored path through the OS default application
+Tauri may provide native help for choosing the managed PDF storage folder in Settings. The managed PDF itself is stored and validated by FastAPI. In Tauri, Open PDF asks the local backend to open the managed copy through the operating system default reader using only the record ID. In Chrome, Open PDF opens the backend PDF content endpoint in a new tab.
 
-FastAPI stores the path; it does not open files.
+FastAPI never accepts an arbitrary source or destination path from the record PDF interface.
 
 ## Metadata Deletion Rules
 

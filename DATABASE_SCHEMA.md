@@ -17,6 +17,12 @@ erDiagram
     uuid id PK
     string record_identifier UK
     text pdf_path
+    string pdf_filename
+    string pdf_original_filename
+    timestamp pdf_stored_at
+    int pdf_file_size_bytes
+    string pdf_checksum_sha256
+    string pdf_status
     timestamp created_at
     timestamp updated_at
     timestamp deleted_at
@@ -74,6 +80,12 @@ erDiagram
     string changed_by
     string change_source
   }
+
+  app_settings {
+    string setting_key PK
+    text setting_value
+    timestamp updated_at
+  }
 ```
 
 Deletion is restrictive for research data. Records are soft-deleted. Fields and options that have values should be deactivated rather than deleted.
@@ -83,3 +95,5 @@ Deletion is restrictive for research data. Records are soft-deleted. Fields and 
 The only supported field types are `text`, `number`, `date`, `category`, and `boolean`. `number_value` is PostgreSQL `NUMERIC`, so both whole-number and decimal values use exact decimal-compatible storage. Category currently stores one selected option via `single_option_id`.
 
 Field groups are ordered by `display_order` and then display name. The initial groups are `patient_demographics`, `general`, `antibiotics_given`, `steroids_given`, and `type_of_deterioration`. A group can be permanently deleted only when no field definitions reference it; otherwise fields must be moved or the group deactivated.
+
+For managed PDFs, `records.pdf_path` refers only to the application-managed copy in the configured storage directory. It must not be treated as the original source path selected by the user. `app_settings` currently stores `pdf_storage_directory`.

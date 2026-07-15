@@ -22,17 +22,17 @@ Important inferred decisions:
 
 The backend uses a typed EAV model:
 
-- `records` stores stable record metadata and one local `pdf_path`.
+- `records` stores stable record metadata and managed PDF metadata.
 - `field_types`, `field_groups`, `field_definitions`, and `field_options` describe the data model.
 - The application exposes only five field types: Text, Number, Date, Category, and True/False.
 - `record_values` stores typed values in text, numeric, date, boolean, and single-category option columns.
-- `record_change_log` records record, value, and PDF path changes.
+- `record_change_log` records record, value, and managed PDF changes.
 
 The React UI fetches metadata and dynamically renders forms, tables, details, and field-management screens. The backend independently validates every submitted value using database metadata.
 
 ## Technology
 
-- Desktop: Tauri 2, Rust commands for PDF file choosing/opening
+- Desktop: Tauri 2, Rust command for choosing the managed PDF storage folder
 - Frontend: React, TypeScript, Vite, Material UI, TanStack Query, TanStack Table-ready structure, React Hook Form, Zod-ready structure
 - Backend: Python 3.12 target, FastAPI, SQLAlchemy 2, Pydantic 2, Alembic, pandas
 - Database: PostgreSQL via Docker Compose
@@ -170,9 +170,13 @@ $env:PYTHONPATH='.'
 python scripts\field_type_migration_report.py
 ```
 
-## PDF Paths
+## Managed PDF Storage
 
-Each record stores one absolute local PDF path in `records.pdf_path`. PDFs are not uploaded, copied, rendered, or stored as binary data. Tauri restricts selection to PDFs and opens a saved path only after explicit user action. Absolute paths are machine-specific, so backups should include both the database and the external PDF folder structure.
+Record PDFs are stored as managed copies in a configured backend-local storage directory. The record PDF chooser uses the same HTML file input in Chrome and Tauri, so the app receives file contents and the original filename without depending on the source path. Chrome intentionally hides the original local path.
+
+The default storage location is `D:\Lepto Research PDFs`. Stored files are renamed from the record identifier, such as `JHR-0001.pdf`. The original source PDF is not renamed, moved, edited, or deleted.
+
+See [PDF_STORAGE.md](PDF_STORAGE.md) for storage settings, validation, replacement, removal, missing-file handling, and security details.
 
 ## Backups
 
@@ -182,10 +186,10 @@ For Docker PostgreSQL:
 docker exec jhr-records-postgres pg_dump -U postgres jhr_records > jhr_records_backup.sql
 ```
 
-Also back up the local PDFs referenced by `records.pdf_path`.
+Also back up the configured managed PDF storage directory.
 
 ## Known Limitations
 
 - The interactive future CSV mapping wizard is scaffolded but not fully implemented; the initial seed importer and CSV export are implemented.
 - Frontend filters are currently search/include-deleted plus dynamic table columns; richer per-field filter UI is a next step.
-- Rust was not available on PATH in this workspace during implementation, so Tauri compilation requires installing/configuring Rust locally.
+- Tauri compilation currently requires adding the Windows icon asset referenced by Tauri's build step at `src-tauri/icons/icon.ico`.

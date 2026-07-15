@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from app.models.metadata import FieldDefinition
 from app.models.records import Record, RecordValue
 from app.schemas.records import FieldValueInput, RecordCreate, RecordListItem, RecordListResponse, RecordUpdate
 from app.services.audit_service import write_record_log
+from app.services.pdf_storage_service import get_storage_directory, pdf_status
 from app.validation.engine import MetadataValidator, NormalizedValue
 
 
@@ -41,7 +43,7 @@ def _serialize_record_value(rv: RecordValue, field: FieldDefinition) -> Any:
     return rv.text_value
 
 
-def record_payload(record: Record, fields: dict[UUID, FieldDefinition]) -> RecordListItem:
+def record_payload(record: Record, fields: dict[UUID, FieldDefinition], *, storage_root: Path | None = None) -> RecordListItem:
     values: dict[str, Any] = {}
     for rv in record.values:
         field = fields.get(rv.field_definition_id)
@@ -50,7 +52,7 @@ def record_payload(record: Record, fields: dict[UUID, FieldDefinition]) -> Recor
     return RecordListItem(
         id=record.id,
         record_identifier=record.record_identifier,
-        pdf_path=record.pdf_path,
+        pdf_status=pdf_status(record, root=storage_root),
         is_deleted=record.is_deleted,
         created_at=record.created_at,
         updated_at=record.updated_at,
@@ -90,8 +92,12 @@ def list_records(
         ).all()
     )
     fields = load_fields_by_id(db)
+    try:
+        storage_root = get_storage_directory(db).path
+    except Exception:
+        storage_root = None
     return RecordListResponse(
-        items=[record_payload(record, fields) for record in records],
+        items=[record_payload(record, fields, storage_root=storage_root) for record in records],
         total=total,
         page=page,
         page_size=page_size,
@@ -231,29 +237,6 @@ def restore_record(db: Session, record_id: UUID) -> Record:
         record.version += 1
         write_record_log(db, record_id=record.id, action="record_restored")
         db.commit()
-    return record
-
-
-def update_pdf_path(db: Session, record_id: UUID, pdf_path: str) -> Record:
-    record = get_record(db, record_id)
-    action = "pdf_path_selected" if not record.pdf_path else "pdf_path_replaced"
-    old = record.pdf_path
-    record.pdf_path = pdf_path
-    record.version += 1
-    write_record_log(db, record_id=record.id, action=action, old_value=old, new_value=pdf_path)
-    db.commit()
-    db.refresh(record)
-    return record
-
-
-def clear_pdf_path(db: Session, record_id: UUID) -> Record:
-    record = get_record(db, record_id)
-    old = record.pdf_path
-    record.pdf_path = None
-    record.version += 1
-    write_record_log(db, record_id=record.id, action="pdf_path_cleared", old_value=old)
-    db.commit()
-    db.refresh(record)
     return record
 
 

@@ -1,8 +1,10 @@
 from app.models.audit import MetadataChangeLog, RecordChangeLog
 from app.models.metadata import FieldDefinition, FieldGroup, FieldOption, FieldType
 from app.models.records import Record, RecordValue
+from app.models.settings import AppSetting
 
 __all__ = [
+    "AppSetting",
     "FieldDefinition",
     "FieldGroup",
     "FieldOption",

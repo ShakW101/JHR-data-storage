@@ -1,17 +1,19 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.schemas.records import (
     AuditLogRead,
-    PdfPathUpdate,
+    PdfStatusRead,
     RecordCreate,
     RecordDetail,
     RecordListResponse,
     RecordUpdate,
 )
+from app.services import pdf_storage_service
 from app.services import record_service
 from app.validation.engine import ValidationFailure
 
@@ -70,15 +72,45 @@ def restore(record_id: UUID, db: Session = Depends(get_db)):
     return _detail(db, record_id)
 
 
-@router.put("/{record_id}/pdf", response_model=RecordDetail)
-def update_pdf(record_id: UUID, payload: PdfPathUpdate, db: Session = Depends(get_db)):
-    record_service.update_pdf_path(db, record_id, payload.pdf_path)
-    return _detail(db, record_id)
+@router.post("/{record_id}/pdf", response_model=PdfStatusRead)
+def store_pdf(record_id: UUID, file: UploadFile = File(...), db: Session = Depends(get_db)):
+    try:
+        record = pdf_storage_service.store_pdf(db, record_id, file)
+        return pdf_storage_service.pdf_status(record, root=pdf_storage_service.get_storage_directory(db).path)
+    except pdf_storage_service.PdfStorageError as exc:
+        status_code = 404 if exc.code == "record_not_found" else 400
+        raise HTTPException(status_code=status_code, detail={"error_code": exc.code, "message": str(exc)}) from exc
+
+
+@router.get("/{record_id}/pdf", response_model=PdfStatusRead)
+def pdf_status(record_id: UUID, db: Session = Depends(get_db)):
+    record = record_service.get_record(db, record_id)
+    return pdf_storage_service.pdf_status(record, root=pdf_storage_service.get_storage_directory(db).path)
+
+
+@router.get("/{record_id}/pdf/content")
+def pdf_content(record_id: UUID, db: Session = Depends(get_db)):
+    try:
+        path = pdf_storage_service.content_path(db, record_id)
+    except pdf_storage_service.PdfStorageError as exc:
+        raise HTTPException(status_code=404, detail={"error_code": exc.code, "message": str(exc)}) from exc
+    return FileResponse(path, media_type="application/pdf", filename=path.name, content_disposition_type="inline")
+
+
+@router.post("/{record_id}/pdf/open-system", status_code=204)
+def open_pdf_system(record_id: UUID, db: Session = Depends(get_db)):
+    try:
+        pdf_storage_service.open_system_reader(db, record_id)
+    except pdf_storage_service.PdfStorageError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": exc.code, "message": str(exc)}) from exc
 
 
 @router.delete("/{record_id}/pdf", response_model=RecordDetail)
 def clear_pdf(record_id: UUID, db: Session = Depends(get_db)):
-    record_service.clear_pdf_path(db, record_id)
+    try:
+        pdf_storage_service.remove_pdf(db, record_id)
+    except pdf_storage_service.PdfStorageError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": exc.code, "message": str(exc)}) from exc
     return _detail(db, record_id)
 
 
@@ -90,5 +122,9 @@ def audit(record_id: UUID, db: Session = Depends(get_db)):
 def _detail(db: Session, record_id: UUID) -> RecordDetail:
     record = record_service.get_record(db, record_id)
     fields = record_service.load_fields_by_id(db)
-    item = record_service.record_payload(record, fields)
+    try:
+        storage_root = pdf_storage_service.get_storage_directory(db).path
+    except Exception:
+        storage_root = None
+    item = record_service.record_payload(record, fields, storage_root=storage_root)
     return RecordDetail(**item.model_dump(), deleted_at=record.deleted_at, version=record.version)
