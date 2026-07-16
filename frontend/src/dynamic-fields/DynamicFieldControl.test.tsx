@@ -14,6 +14,7 @@ function baseField(overrides: Partial<FieldDefinition>): FieldDefinition {
     id: "field-1",
     field_key: "age",
     display_name: "Age",
+    description: "The age of the patient, expressed in years.",
     field_type_id: "type-1",
     is_required: false,
     allow_null: true,
@@ -77,7 +78,15 @@ describe("DynamicFieldControl", () => {
         is_active: true,
       },
       options: [
-        { id: "m", field_definition_id: "field-1", option_value: "M", display_label: "M", display_order: 1, is_active: true },
+        {
+          id: "m",
+          field_definition_id: "field-1",
+          option_value: "M",
+          display_label: "M",
+          description: "The patient sex was reported as male.",
+          display_order: 1,
+          is_active: true,
+        },
       ],
     });
     render(<Harness field={field} />);

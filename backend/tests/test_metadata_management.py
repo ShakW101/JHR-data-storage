@@ -1,7 +1,8 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
+from pydantic import ValidationError
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.database.session import engine
@@ -59,6 +60,7 @@ def field_payload(db: Session, type_key: str, *, key: str | None = None) -> Fiel
     return FieldDefinitionCreate(
         field_key=key or f"test_field_{suffix}",
         display_name=f"Test Field {suffix}",
+        description=f"Research description for test field {suffix}.",
         field_type_id=type_id(db, type_key),
         field_group_id=group_id(db),
         is_active=True,
@@ -66,7 +68,12 @@ def field_payload(db: Session, type_key: str, *, key: str | None = None) -> Fiel
 
 
 def option(value: str, label: str | None = None) -> FieldOptionCreate:
-    return FieldOptionCreate(option_value=value, display_label=label or value.title(), is_active=True)
+    return FieldOptionCreate(
+        option_value=value,
+        display_label=label or value.title(),
+        description=f"Research description for option {label or value}.",
+        is_active=True,
+    )
 
 
 def test_only_five_field_types_exist(db: Session):
@@ -140,6 +147,7 @@ def test_group_crud_reorder_delete_and_audit(db: Session):
             FieldGroupCreate(
                 group_key=group.group_key,
                 display_name=f"Other {suffix}",
+                description="Duplicate group description.",
                 display_order=1000,
                 is_active=True,
             ),
@@ -166,6 +174,25 @@ def test_group_crud_reorder_delete_and_audit(db: Session):
     assert "field_group_deleted" in actions
 
 
+def test_group_description_is_required_and_trimmed(db: Session):
+    suffix = uuid4().hex[:8]
+    with pytest.raises(ValidationError):
+        FieldGroupCreate(
+            group_key=f"blank_group_{suffix}",
+            display_name="Blank Group",
+            description="   ",
+        )
+    group = metadata_service.create_field_group(
+        db,
+        FieldGroupCreate(
+            group_key=f"described_group_{suffix}",
+            display_name="Described Group",
+            description="  Group research context.  ",
+        ),
+    )
+    assert group.description == "Group research context."
+
+
 def test_block_group_deletion_when_fields_reference_it(db: Session):
     group = db.get(FieldGroup, group_id(db))
     assert group is not None
@@ -180,24 +207,26 @@ def test_field_reassignment_preserves_record_values_and_rejects_inactive_group(d
     record_service.create_record(db, RecordCreate(values=[FieldValueInput(field_key=field.field_key, value="7")]))
     target = metadata_service.create_field_group(
         db,
-        FieldGroupCreate(
-            group_key=f"target_group_{uuid4().hex[:8]}",
-            display_name=f"Target Group {uuid4().hex[:8]}",
-            display_order=500,
-            is_active=True,
-        ),
+            FieldGroupCreate(
+                group_key=f"target_group_{uuid4().hex[:8]}",
+                display_name=f"Target Group {uuid4().hex[:8]}",
+                description="Target group description for reassignment testing.",
+                display_order=500,
+                is_active=True,
+            ),
     )
     metadata_service.update_field_definition(db, field.id, FieldDefinitionUpdate(field_group_id=target.id))
     assert metadata_service.field_usage_count(db, field.id) == 1
 
     inactive = metadata_service.create_field_group(
         db,
-        FieldGroupCreate(
-            group_key=f"inactive_group_{uuid4().hex[:8]}",
-            display_name=f"Inactive Group {uuid4().hex[:8]}",
-            display_order=501,
-            is_active=False,
-        ),
+            FieldGroupCreate(
+                group_key=f"inactive_group_{uuid4().hex[:8]}",
+                display_name=f"Inactive Group {uuid4().hex[:8]}",
+                description="Inactive group description for reassignment testing.",
+                display_order=501,
+                is_active=False,
+            ),
     )
     with pytest.raises(ValueError, match="active group"):
         metadata_service.update_field_definition(db, field.id, FieldDefinitionUpdate(field_group_id=inactive.id))
@@ -225,6 +254,18 @@ def test_create_categorical_field_with_initial_options_and_audit(db: Session):
     audit_actions = db.scalars(select(MetadataChangeLog.action)).all()
     assert "field_created" in audit_actions
     assert audit_actions.count("category_created") >= 2
+
+
+def test_field_and_option_descriptions_are_required(db: Session):
+    with pytest.raises(ValidationError):
+        FieldDefinitionCreate(
+            field_key=f"missing_description_{uuid4().hex[:8]}",
+            display_name="Missing Description",
+            field_type_id=type_id(db, "number"),
+            field_group_id=group_id(db),
+        )
+    with pytest.raises(ValidationError):
+        FieldOptionCreate(option_value="yes", display_label="Yes", description=" ")
 
 
 def test_create_field_with_invalid_duplicate_option_rolls_back(db: Session):
@@ -268,11 +309,41 @@ def test_edit_activate_deactivate_option_and_audit(db: Session):
         FieldDefinitionCreateWithOptions(field=field_payload(db, "category"), options=[option("a", "A")]),
     )
     opt = metadata_service.list_field_options(db, field.id)[0]
-    updated = metadata_service.update_field_option(db, opt.id, FieldOptionUpdate(display_label="Alpha", is_active=False))
+    updated = metadata_service.update_field_option(
+        db,
+        opt.id,
+        FieldOptionUpdate(display_label="Alpha", description="Alpha option research meaning.", is_active=False),
+    )
     assert updated.display_label == "Alpha"
+    assert updated.description == "Alpha option research meaning."
     assert updated.is_active is False
     actions = db.scalars(select(MetadataChangeLog.action)).all()
     assert "category_deactivated" in actions
+
+
+def test_description_status_reports_placeholders_and_constraints(db: Session):
+    status = metadata_service.description_status(db)
+    assert status["missing_group_descriptions"] == []
+    assert status["missing_field_descriptions"] == []
+    assert status["missing_option_descriptions"] == []
+    assert any(item["entity_key"] == "tod_tachycardia:yo" for item in status["placeholder_descriptions"])
+    assert status["is_complete"] is False
+
+    constraints = {row[0] for row in db.execute(text("select conname from pg_constraint")).all()}
+    assert "ck_field_groups_description_nonempty" in constraints
+    assert "ck_field_definitions_description_nonempty" in constraints
+    assert "ck_field_options_description_nonempty" in constraints
+
+
+def test_description_update_audit_actions(db: Session):
+    field = metadata_service.create_field_definition(db, field_payload(db, "number"))
+    metadata_service.update_field_definition(
+        db,
+        field.id,
+        FieldDefinitionUpdate(description="Updated field research description."),
+    )
+    actions = db.scalars(select(MetadataChangeLog.action)).all()
+    assert "field_description_changed" in actions
 
 
 def test_delete_unused_option_and_block_used_category_option(db: Session):
@@ -315,6 +386,7 @@ def test_old_type_keys_are_rejected(db: Session):
     payload = FieldDefinitionCreate(
         field_key=f"legacy_{uuid4().hex[:8]}",
         display_name="Legacy",
+        description="Legacy test field description.",
         field_type_id=old_type.id,
         field_group_id=group_id(db),
     )

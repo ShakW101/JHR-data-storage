@@ -17,6 +17,8 @@ Dataset-specific overrides keep `Year` and `Country` as Text. Yes/No/NM fields r
 
 The seed also creates the initial group structure: Patient Demographics, General, Antibiotics Given, Steroids Given, and Type of Deterioration. Demographic, antibiotic, steroid, and `tod_` fields are assigned to those groups during inference; all other fields default to General.
 
+The seed creates descriptions for every group, field definition, and category option. Known dataset fields receive domain-specific descriptions where the meaning is clear. Ambiguous metadata receives a `TODO:` placeholder so `/api/metadata/description-status` can flag it for manual review before any future AI-assisted extraction workflow is enabled.
+
 ## Future Interactive Import
 
 The v1 UI includes a scaffold for a safer import workflow. The intended workflow is:
@@ -30,4 +32,4 @@ The v1 UI includes a scaffold for a safer import workflow. The intended workflow
 7. Import transactionally.
 8. Reject duplicate record identifiers when an identifier column is mapped.
 
-Ordinary imports should not create new fields unless the user explicitly enters a field-creation workflow.
+Ordinary imports should not create new fields unless the user explicitly enters a field-creation workflow. Any new metadata created through that workflow must include non-empty descriptions.

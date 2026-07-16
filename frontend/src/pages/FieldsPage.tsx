@@ -33,7 +33,7 @@ import RefreshIcon from "@mui/icons-material/Refresh";
 import SaveIcon from "@mui/icons-material/Save";
 
 import { api } from "../api/client";
-import { metadataKeys, useFieldGroups, useFieldTypes, useFields } from "../api/queries";
+import { metadataKeys, useDescriptionStatus, useFieldGroups, useFieldTypes, useFields } from "../api/queries";
 import type { FieldDefinition, FieldGroup, FieldOption, FieldOptionPayload, FieldType } from "../types/metadata";
 
 interface OptionDraft extends FieldOptionPayload {
@@ -45,8 +45,10 @@ export function FieldsPage() {
   const fieldsQuery = useFields(true);
   const typesQuery = useFieldTypes();
   const groupsQuery = useFieldGroups();
+  const descriptionStatus = useDescriptionStatus();
   const [editing, setEditing] = useState<FieldDefinition | null>(null);
   const [creating, setCreating] = useState(false);
+  const [showNeedsDescriptions, setShowNeedsDescriptions] = useState(false);
 
   const saveField = useMutation({
     mutationFn: ({ field, options, id }: { id?: string; field: Partial<FieldDefinition>; options: FieldOptionPayload[] }) =>
@@ -60,6 +62,31 @@ export function FieldsPage() {
 
   const ready = fieldsQuery.data && typesQuery.data && groupsQuery.data;
   const activeField = editing ? fieldsQuery.data?.find((field) => field.id === editing.id) ?? editing : null;
+  const fieldsNeedingDescription = useMemo(
+    () => new Set(descriptionStatus.data?.missing_field_descriptions.map((item) => item.id) ?? []),
+    [descriptionStatus.data],
+  );
+  const fieldsNeedingReview = useMemo(
+    () =>
+      new Set(
+        descriptionStatus.data?.placeholder_descriptions
+          .filter((item) => item.entity_type === "field_definition")
+          .map((item) => item.id) ?? [],
+      ),
+    [descriptionStatus.data],
+  );
+  const optionFieldsNeedingDescriptions = useMemo(
+    () => new Set(descriptionStatus.data?.missing_option_descriptions.map((item) => item.field_key) ?? []),
+    [descriptionStatus.data],
+  );
+  const displayedFields = useMemo(
+    () =>
+      (fieldsQuery.data ?? []).filter((field) => {
+        if (!showNeedsDescriptions) return true;
+        return fieldsNeedingDescription.has(field.id) || fieldsNeedingReview.has(field.id) || optionFieldsNeedingDescriptions.has(field.field_key);
+      }),
+    [fieldsQuery.data, fieldsNeedingDescription, fieldsNeedingReview, optionFieldsNeedingDescriptions, showNeedsDescriptions],
+  );
 
   return (
     <Stack spacing={2}>
@@ -79,6 +106,15 @@ export function FieldsPage() {
       </Stack>
       {(fieldsQuery.isLoading || typesQuery.isLoading || groupsQuery.isLoading) && <LinearProgress />}
       {(fieldsQuery.error || typesQuery.error || groupsQuery.error) && <Alert severity="error">Metadata could not be loaded.</Alert>}
+      {descriptionStatus.data && !descriptionStatus.data.is_complete && (
+        <Alert severity="warning">
+          Some metadata descriptions are missing or require review before future AI-assisted extraction can be enabled.
+        </Alert>
+      )}
+      <FormControlLabel
+        control={<Checkbox checked={showNeedsDescriptions} onChange={(event) => setShowNeedsDescriptions(event.target.checked)} />}
+        label="Show metadata needing descriptions"
+      />
       <Box sx={{ overflowX: "auto", bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
         <Table size="small">
           <TableHead>
@@ -94,9 +130,16 @@ export function FieldsPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {fieldsQuery.data?.map((field) => (
+            {displayedFields.map((field) => (
               <TableRow key={field.id} hover onClick={() => setEditing(field)} sx={{ cursor: "pointer" }}>
-                <TableCell>{field.display_name}</TableCell>
+                <TableCell>
+                  <Stack spacing={0.5}>
+                    <span>{field.display_name}</span>
+                    {fieldsNeedingDescription.has(field.id) && <Typography variant="caption" color="error">Description missing</Typography>}
+                    {fieldsNeedingReview.has(field.id) && <Typography variant="caption" color="warning.main">Description requires review</Typography>}
+                    {optionFieldsNeedingDescriptions.has(field.field_key) && <Typography variant="caption" color="warning.main">Category description missing</Typography>}
+                  </Stack>
+                </TableCell>
                 <TableCell>{field.field_key}</TableCell>
                 <TableCell>{field.field_type.display_name}</TableCell>
                 <TableCell>{field.field_group?.display_name}</TableCell>
@@ -155,13 +198,13 @@ export function FieldDialog({
       field_type_id: field?.field_type_id ?? typeOptions[0]?.id,
       field_group_id: field?.field_group_id ?? groupOptions[0]?.id,
       display_order: field?.display_order ?? 0,
+      description: field?.description ?? "",
       is_required: field?.is_required ?? false,
       allow_null: field?.allow_null ?? true,
       is_active: field?.is_active ?? true,
       show_in_table: field?.show_in_table ?? false,
       is_searchable: field?.is_searchable ?? false,
       is_filterable: field?.is_filterable ?? false,
-      help_text: field?.help_text ?? "",
     }),
     [field, typeOptions, groupOptions],
   );
@@ -233,6 +276,7 @@ export function FieldDialog({
         option_value: "",
         display_label: "",
         display_order: current.length + 1,
+        description: "",
         is_active: true,
       },
     ]);
@@ -254,6 +298,10 @@ export function FieldDialog({
 
   function submit() {
     setError(null);
+    if (!String(form.description ?? "").trim()) {
+      setError("A description is required for this field.");
+      return;
+    }
     const optionError = validateDraftOptions(supportsOptions, Boolean(form.is_active), draftOptions);
     if (!field && optionError) {
       setError(optionError);
@@ -292,7 +340,16 @@ export function FieldDialog({
             </TextField>
             {currentGroup && !currentGroup.is_active && <Alert severity="warning">This field is assigned to an inactive group.</Alert>}
             <TextField label="Display order" type="number" value={form.display_order} onChange={(event) => update("display_order", Number(event.target.value))} />
-            <TextField label="Help text" value={form.help_text} onChange={(event) => update("help_text", event.target.value)} />
+            <TextField
+              required
+              label="Description"
+              value={form.description}
+              multiline
+              minRows={3}
+              inputProps={{ maxLength: 2000 }}
+              helperText={`${String(form.description ?? "").length}/2000 - Explain what this field represents and how its value should be interpreted.`}
+              onChange={(event) => update("description", event.target.value)}
+            />
             <Stack direction="row" flexWrap="wrap">
               {["is_required", "allow_null", "is_active", "show_in_table", "is_searchable", "is_filterable"].map((key) => (
                 <FormControlLabel
@@ -428,6 +485,15 @@ function CategoryDraftEditor({
         <Stack key={option.client_id} direction={{ xs: "column", md: "row" }} spacing={1} alignItems={{ md: "center" }}>
           <TextField label="Internal value" value={option.option_value} onChange={(event) => onChange(option.client_id, { option_value: event.target.value })} />
           <TextField label="Display label" value={option.display_label} onChange={(event) => onChange(option.client_id, { display_label: event.target.value })} />
+          <TextField
+            required
+            label="Description"
+            value={option.description}
+            multiline
+            minRows={2}
+            helperText="Explain what this category means specifically for this field."
+            onChange={(event) => onChange(option.client_id, { description: event.target.value })}
+          />
           <FormControlLabel
             control={<Checkbox checked={option.is_active} onChange={(event) => onChange(option.client_id, { is_active: event.target.checked })} />}
             label="Active"
@@ -466,18 +532,34 @@ function ExistingOptionsEditor({
   onUpdate: (optionId: string, payload: Partial<FieldOptionPayload>) => void;
   onDelete: (option: FieldOption) => void;
 }) {
-  const [newOption, setNewOption] = useState<FieldOptionPayload>({ option_value: "", display_label: "", display_order: null, is_active: true });
+  const [newOption, setNewOption] = useState<FieldOptionPayload>({ option_value: "", display_label: "", description: "", display_order: null, is_active: true });
+  const [optionError, setOptionError] = useState<string | null>(null);
   return (
     <Stack spacing={1}>
       <Typography variant="h6">Category Options</Typography>
+      {optionError && <Alert severity="error">{optionError}</Alert>}
       <Stack direction={{ xs: "column", md: "row" }} spacing={1}>
         <TextField label="Internal value" value={newOption.option_value} onChange={(event) => setNewOption({ ...newOption, option_value: event.target.value })} />
         <TextField label="Display label" value={newOption.display_label} onChange={(event) => setNewOption({ ...newOption, display_label: event.target.value })} />
+        <TextField
+          required
+          label="Description"
+          value={newOption.description}
+          multiline
+          minRows={2}
+          helperText="Explain what this category means specifically for this field."
+          onChange={(event) => setNewOption({ ...newOption, description: event.target.value })}
+        />
         <Button
           startIcon={<AddIcon />}
           onClick={() => {
+            if (!newOption.option_value.trim() || !newOption.display_label.trim() || !newOption.description.trim()) {
+              setOptionError("Category value, display label, and description are required.");
+              return;
+            }
+            setOptionError(null);
             onAdd(newOption);
-            setNewOption({ option_value: "", display_label: "", display_order: null, is_active: true });
+            setNewOption({ option_value: "", display_label: "", description: "", display_order: null, is_active: true });
           }}
         >
           Add Category
@@ -488,6 +570,7 @@ function ExistingOptionsEditor({
           <TableRow>
             <TableCell>Value</TableCell>
             <TableCell>Label</TableCell>
+            <TableCell>Description</TableCell>
             <TableCell>Order</TableCell>
             <TableCell>Active</TableCell>
             <TableCell>Usage</TableCell>
@@ -514,19 +597,25 @@ function OptionRow({
   onDelete: (option: FieldOption) => void;
 }) {
   const [label, setLabel] = useState(option.display_label);
+  const [description, setDescription] = useState(option.description);
   const [order, setOrder] = useState(option.display_order);
   const usage = option.usage_count ?? 0;
 
   useEffect(() => {
     setLabel(option.display_label);
+    setDescription(option.description);
     setOrder(option.display_order);
-  }, [option.display_label, option.display_order]);
+  }, [option.display_label, option.description, option.display_order]);
 
   return (
     <TableRow>
       <TableCell>{option.option_value}</TableCell>
       <TableCell>
         <TextField size="small" value={label} onChange={(event) => setLabel(event.target.value)} />
+      </TableCell>
+      <TableCell>
+        <TextField size="small" required multiline minRows={2} value={description} onChange={(event) => setDescription(event.target.value)} />
+        {isPlaceholderDescription(description) && <Typography variant="caption" color="warning.main">Description requires review</Typography>}
       </TableCell>
       <TableCell>
         <TextField size="small" type="number" value={order} onChange={(event) => setOrder(Number(event.target.value))} sx={{ width: 96 }} />
@@ -536,7 +625,7 @@ function OptionRow({
       </TableCell>
       <TableCell>{usage} records</TableCell>
       <TableCell align="right">
-        <Button onClick={() => onUpdate(option.id, { display_label: label, display_order: order })}>Save</Button>
+        <Button onClick={() => onUpdate(option.id, { display_label: label, description, display_order: order })}>Save</Button>
         <Button color="error" disabled={usage > 0} onClick={() => onDelete(option)}>
           Delete
         </Button>
@@ -589,8 +678,10 @@ function validateDraftOptions(supportsOptions: boolean, fieldIsActive: boolean, 
   if (fieldIsActive && options.length === 0) return "At least one category option is required for an active categorical field.";
   const values = options.map((option) => option.option_value.trim());
   const labels = options.map((option) => option.display_label.trim());
+  const descriptions = options.map((option) => option.description.trim());
   if (values.some((value) => !value)) return "Category option values cannot be blank.";
   if (labels.some((label) => !label)) return "Category display labels cannot be blank.";
+  if (descriptions.some((description) => !description)) return "Category option descriptions cannot be blank.";
   if (new Set(values).size !== values.length) return "Category option values must be unique.";
   if (new Set(labels.map((label) => label.toLocaleLowerCase())).size !== labels.length) return "Category display labels must be unique.";
   return null;
@@ -600,9 +691,14 @@ function normalizeDraftOptions(options: OptionDraft[]): FieldOptionPayload[] {
   return options.map((option, index) => ({
     option_value: option.option_value.trim(),
     display_label: option.display_label.trim(),
+    description: option.description.trim(),
     display_order: index + 1,
     is_active: option.is_active,
   }));
+}
+
+function isPlaceholderDescription(value: string) {
+  return value.trim().toLocaleLowerCase().startsWith("todo:");
 }
 
 function upsertOption(options: FieldOption[], savedOption: FieldOption) {

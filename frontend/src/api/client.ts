@@ -1,6 +1,7 @@
 import type {
   FieldCreateWithOptionsPayload,
   FieldDefinition,
+  DescriptionStatus,
   FieldGroup,
   FieldGroupPayload,
   FieldOption,
@@ -43,6 +44,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   fieldTypes: () => request<FieldType[]>("/metadata/field-types"),
+  descriptionStatus: () => request<DescriptionStatus>("/metadata/description-status"),
   fieldGroups: () => request<FieldGroup[]>("/metadata/field-groups"),
   createFieldGroup: (payload: FieldGroupPayload) =>
     request<FieldGroup>("/metadata/field-groups", { method: "POST", body: JSON.stringify(payload) }),

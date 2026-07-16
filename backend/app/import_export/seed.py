@@ -50,6 +50,7 @@ def seed_from_csv(db: Session, csv_path: Path, *, dry_run: bool = False) -> Seed
                 source_column_name=info.source_column,
                 field_type_id=types[info.field_type].id,
                 field_group_id=groups[info.group_key].id,
+                description=_field_description(info.field_key, info.display_name, info.group_key),
                 display_order=index,
                 is_required=False,
                 allow_null=True,
@@ -69,6 +70,8 @@ def seed_from_csv(db: Session, csv_path: Path, *, dry_run: bool = False) -> Seed
             summary.fields_created += 1
         else:
             field_def = fields_by_key[info.field_key]
+            if not field_def.description or not field_def.description.strip():
+                field_def.description = _field_description(info.field_key, info.display_name, info.group_key)
             if info.field_type == "number" and field_def.decimal_places is not None:
                 field_def.decimal_places = None
                 summary.warnings.append(f"{info.field_key}: relaxed decimal precision to preserve source values.")
@@ -114,7 +117,12 @@ def _ensure_groups(db: Session) -> None:
     existing = {fg.group_key for fg in db.scalars(select(FieldGroup)).all()}
     group_specs = [
         ("patient_demographics", "Patient Demographics", "Patient age, sex, and country fields.", 10),
-        ("general", "General", None, 20),
+        (
+            "general",
+            "General",
+            "General case-report information, clinical course details, outcomes, and derived bins not covered by a more specific group.",
+            20,
+        ),
         ("antibiotics_given", "Antibiotics Given", "Antibiotics recorded as given in the source data.", 30),
         ("steroids_given", "Steroids Given", "Steroids recorded as given in the source data.", 40),
         (
@@ -135,6 +143,10 @@ def _ensure_groups(db: Session) -> None:
                     is_active=True,
                 )
             )
+        else:
+            group = db.scalar(select(FieldGroup).where(FieldGroup.group_key == group_key))
+            if group is not None and (not group.description or not group.description.strip()):
+                group.description = description
 
 
 def _ensure_options(db: Session, field_def: FieldDefinition, info: InferredColumn) -> int:
@@ -154,9 +166,43 @@ def _ensure_options(db: Session, field_def: FieldDefinition, info: InferredColum
                     field_definition_id=field_def.id,
                     option_value=value,
                     display_label=value,
+                    description=_option_description(field_def.field_key, field_def.display_name, value),
                     display_order=order,
                     is_active=True,
                 )
             )
             created += 1
     return created
+
+
+def _field_description(field_key: str, display_name: str, group_key: str) -> str:
+    if field_key == "year":
+        return "The publication year or combined publication-year text associated with the reported case."
+    if field_key == "age":
+        return "The age of the patient, expressed in years."
+    if field_key == "sex":
+        return "The reported sex of the patient or patient group."
+    if field_key == "country":
+        return "The country or countries associated with the reported patient case or publication."
+    if field_key.startswith("antibiotic_"):
+        return f"Indicates whether {display_name} was reported as having been administered to the patient."
+    if field_key.startswith("steroid_"):
+        return f"Indicates whether {display_name} was reported as having been administered to the patient."
+    if field_key.startswith("tod_"):
+        return f"Indicates whether {display_name} was reported as a clinical deterioration after antibiotic administration."
+    if group_key == "type_of_deterioration":
+        return f"Clinical deterioration item: {display_name} after antibiotic administration."
+    return f"Research metadata field representing {display_name} in the reported leptospirosis case."
+
+
+def _option_description(field_key: str, display_name: str, option_value: str) -> str:
+    label = display_name[:1].lower() + display_name[1:]
+    if option_value == "NM":
+        return f"The source did not mention enough information to determine {label}."
+    if option_value == "Yes":
+        return f"{display_name} was explicitly reported as present for this field."
+    if option_value == "No":
+        return f"The source explicitly reported that {label} was not present for this field."
+    if field_key == "sex":
+        return f"Patient sex category reported as {option_value}."
+    return f"Category value {option_value} as interpreted specifically for the {display_name} field."

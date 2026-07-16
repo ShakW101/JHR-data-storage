@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
@@ -11,11 +11,12 @@ from app.database.session import Base
 
 class FieldGroup(Base):
     __tablename__ = "field_groups"
+    __table_args__ = (CheckConstraint("length(btrim(description)) > 0", name="ck_field_groups_description_nonempty"),)
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     group_key: Mapped[str] = mapped_column(String(120), nullable=False, unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(200), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
@@ -40,12 +41,15 @@ class FieldType(Base):
 
 class FieldDefinition(Base):
     __tablename__ = "field_definitions"
-    __table_args__ = (UniqueConstraint("field_key", name="uq_field_definitions_field_key"),)
+    __table_args__ = (
+        UniqueConstraint("field_key", name="uq_field_definitions_field_key"),
+        CheckConstraint("length(btrim(description)) > 0", name="ck_field_definitions_description_nonempty"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     field_key: Mapped[str] = mapped_column(String(160), nullable=False, index=True)
     display_name: Mapped[str] = mapped_column(String(240), nullable=False)
-    description: Mapped[str | None] = mapped_column(Text)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
     source_column_name: Mapped[str | None] = mapped_column(String(240))
     field_type_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("field_types.id", ondelete="RESTRICT"), nullable=False
@@ -82,6 +86,7 @@ class FieldOption(Base):
     __tablename__ = "field_options"
     __table_args__ = (
         UniqueConstraint("field_definition_id", "option_value", name="uq_field_option_value_per_field"),
+        CheckConstraint("length(btrim(description)) > 0", name="ck_field_options_description_nonempty"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -90,6 +95,7 @@ class FieldOption(Base):
     )
     option_value: Mapped[str] = mapped_column(String(240), nullable=False)
     display_label: Mapped[str] = mapped_column(String(240), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

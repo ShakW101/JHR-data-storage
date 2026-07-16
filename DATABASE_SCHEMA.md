@@ -34,6 +34,7 @@ erDiagram
     uuid id PK
     string field_key UK
     string display_name
+    text description
     uuid field_type_id FK
     uuid field_group_id FK
     boolean is_required
@@ -52,6 +53,16 @@ erDiagram
     uuid id PK
     string group_key UK
     string display_name
+    text description
+    int display_order
+    boolean is_active
+  }
+
+  field_options {
+    uuid id PK
+    uuid field_definition_id FK
+    string option_value
+    string display_label
     text description
     int display_order
     boolean is_active
@@ -93,6 +104,8 @@ Deletion is restrictive for research data. Records are soft-deleted. Fields and 
 `metadata_change_log` intentionally has no foreign key to metadata rows. This lets deletion audit entries survive after an unused field or option is permanently removed.
 
 The only supported field types are `text`, `number`, `date`, `category`, and `boolean`. `number_value` is PostgreSQL `NUMERIC`, so both whole-number and decimal values use exact decimal-compatible storage. Category currently stores one selected option via `single_option_id`.
+
+Descriptions are mandatory metadata on `field_groups`, `field_definitions`, and `field_options`. The current constraints enforce non-null, non-blank descriptions with `length(btrim(description)) > 0`. These descriptions provide future AI-extraction context but do not trigger AI processing by themselves. Placeholder descriptions beginning with `TODO:` are allowed by the database and reported by `/api/metadata/description-status` for manual review.
 
 Field groups are ordered by `display_order` and then display name. The initial groups are `patient_demographics`, `general`, `antibiotics_given`, `steroids_given`, and `type_of_deterioration`. A group can be permanently deleted only when no field definitions reference it; otherwise fields must be moved or the group deactivated.
 

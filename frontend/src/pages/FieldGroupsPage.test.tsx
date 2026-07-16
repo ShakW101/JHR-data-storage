@@ -14,6 +14,7 @@ vi.mock("../api/client", () => ({
     updateFieldGroup: vi.fn(),
     deleteFieldGroup: vi.fn(),
     reorderFieldGroups: vi.fn(),
+    descriptionStatus: vi.fn(),
   },
 }));
 
@@ -31,7 +32,7 @@ const groups: FieldGroup[] = [
     id: "unused",
     group_key: "unused_group",
     display_name: "Unused Group",
-    description: null,
+    description: "Unused group research context.",
     display_order: 20,
     is_active: true,
     field_count: 0,
@@ -44,6 +45,13 @@ beforeEach(() => {
   vi.mocked(api.updateFieldGroup).mockResolvedValue(groups[1]);
   vi.mocked(api.deleteFieldGroup).mockResolvedValue(undefined);
   vi.mocked(api.reorderFieldGroups).mockResolvedValue(groups);
+  vi.mocked(api.descriptionStatus).mockResolvedValue({
+    is_complete: true,
+    missing_group_descriptions: [],
+    missing_field_descriptions: [],
+    missing_option_descriptions: [],
+    placeholder_descriptions: [],
+  });
 });
 
 function renderPage() {
@@ -73,6 +81,7 @@ describe("FieldGroupsPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Add Group" }));
     fireEvent.change(await screen.findByLabelText(/Internal group key/), { target: { value: "new_group" } });
     fireEvent.change(screen.getByLabelText(/Display name/), { target: { value: "New Group" } });
+    fireEvent.change(screen.getByLabelText(/Description/), { target: { value: "New group research context." } });
     fireEvent.change(screen.getByLabelText(/Display order/), { target: { value: "30" } });
     fireEvent.click(screen.getByRole("button", { name: "Save Group" }));
     await waitFor(() => expect(api.createFieldGroup).toHaveBeenCalledWith(expect.objectContaining({ group_key: "new_group", display_name: "New Group" })));

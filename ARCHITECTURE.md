@@ -13,11 +13,15 @@ The application is metadata-driven. Generic code understands five user-facing st
 
 Metadata administration has its own audit stream in `metadata_change_log`. Group, field, and category changes are audited independently from record changes so deleted metadata can still be identified after the original row is gone.
 
+Descriptions are required on field groups, field definitions, and field options. They are treated as semantic research context for future extraction workflows, not as validation rules or prompts. The `/metadata/description-status` endpoint reports active metadata with missing descriptions or `TODO:` placeholders so the UI can flag items needing review before any future AI extraction feature is enabled.
+
 ## Field Groups
 
 Field groups are first-class metadata. Users can create, rename, describe, activate/deactivate, reorder, and delete unused groups through the Groups screen. The initial group order is Patient Demographics, General, Antibiotics Given, Steroids Given, and Type of Deterioration.
 
 Direct PostgreSQL insertion of a valid active group is supported: after metadata refresh, it appears in field create/edit selectors and dynamic record forms honor its `display_order`.
+
+Direct metadata insertion must include a non-empty description for groups, fields, and category options. Database checks reject blank descriptions, while placeholder descriptions are accepted only so they can be tracked and reviewed through the completeness endpoint.
 
 ## Authentication Later
 
@@ -38,3 +42,5 @@ Category options are deleted only when usage is zero in `record_values.single_op
 Fields are permanently deleted only when no `record_values` rows reference them. Unused options are deleted with the unused field. Fields with record data must be deactivated instead.
 
 Groups are permanently deleted only when no `field_definitions` rows reference them. Groups with fields must have those fields moved first or be deactivated.
+
+Description changes are audited as metadata changes. Migration-populated descriptions use explicit audit actions so the source of generated descriptions can be distinguished from later manual edits.

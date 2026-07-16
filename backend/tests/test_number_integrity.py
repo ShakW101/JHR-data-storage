@@ -61,10 +61,11 @@ def create_number_field(db: Session, *, decimal_places: int | None = None) -> Fi
     suffix = uuid4().hex[:8]
     return metadata_service.create_field_definition(
         db,
-        FieldDefinitionCreate(
-            field_key=f"number_regression_{suffix}",
-            display_name=f"Number Regression {suffix}",
-            field_type_id=type_id(db, "number"),
+            FieldDefinitionCreate(
+                field_key=f"number_regression_{suffix}",
+                display_name=f"Number Regression {suffix}",
+                description=f"Numeric regression field {suffix} used to verify decimal-safe storage.",
+                field_type_id=type_id(db, "number"),
             field_group_id=group_id(db),
             is_active=True,
             minimum_value=Decimal("-10000"),

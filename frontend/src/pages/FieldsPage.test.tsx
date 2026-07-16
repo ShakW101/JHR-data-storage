@@ -11,6 +11,7 @@ vi.mock("../api/client", () => ({
     createOption: vi.fn(),
     updateOption: vi.fn(),
     deleteOption: vi.fn(),
+    descriptionStatus: vi.fn(),
     metadataAudit: vi.fn().mockResolvedValue([]),
   },
 }));
@@ -48,7 +49,7 @@ const groups: FieldGroup[] = [
     id: "group",
     group_key: "general",
     display_name: "General",
-    description: null,
+    description: "General research metadata group.",
     display_order: 20,
     is_active: true,
     field_count: 1,
@@ -59,6 +60,13 @@ beforeEach(() => {
   vi.mocked(api.createOption).mockReset();
   vi.mocked(api.updateOption).mockReset();
   vi.mocked(api.deleteOption).mockReset();
+  vi.mocked(api.descriptionStatus).mockResolvedValue({
+    is_complete: true,
+    missing_group_descriptions: [],
+    missing_field_descriptions: [],
+    missing_option_descriptions: [],
+    placeholder_descriptions: [],
+  });
   vi.mocked(api.metadataAudit).mockResolvedValue([]);
 });
 
@@ -104,10 +112,14 @@ describe("FieldDialog category management", () => {
     fireEvent.click(screen.getByText("Add Category"));
     const values = screen.getAllByLabelText("Internal value");
     const labels = screen.getAllByLabelText("Display label");
+    const descriptions = screen.getAllByLabelText(/Description/);
+    fireEvent.change(descriptions[0], { target: { value: "Severity field description." } });
     fireEvent.change(values[0], { target: { value: "same" } });
     fireEvent.change(values[1], { target: { value: "same" } });
     fireEvent.change(labels[0], { target: { value: "One" } });
     fireEvent.change(labels[1], { target: { value: "Two" } });
+    fireEvent.change(descriptions[1], { target: { value: "One means the first category." } });
+    fireEvent.change(descriptions[2], { target: { value: "Two means the second category." } });
     fireEvent.click(screen.getByText("Save and Close"));
     expect(screen.getByText("Category option values must be unique.")).toBeInTheDocument();
     expect(onSave).not.toHaveBeenCalled();
@@ -125,6 +137,7 @@ describe("FieldDialog category management", () => {
       field_definition_id: "field",
       option_value: "severe",
       display_label: "Severe",
+      description: "Severe category description.",
       display_order: 2,
       is_active: true,
       usage_count: 0,
@@ -133,6 +146,8 @@ describe("FieldDialog category management", () => {
 
     fireEvent.change(screen.getByLabelText("Internal value"), { target: { value: "severe" } });
     fireEvent.change(screen.getByLabelText("Display label"), { target: { value: "Severe" } });
+    const descriptions = screen.getAllByLabelText(/Description/);
+    fireEvent.change(descriptions[descriptions.length - 1], { target: { value: "Severe category description." } });
     fireEvent.click(screen.getByRole("button", { name: "Add Category" }));
 
     expect(await screen.findByDisplayValue("Severe")).toBeInTheDocument();
@@ -164,6 +179,7 @@ function existingField(overrides: Partial<FieldDefinition> = {}): FieldDefinitio
     id: "field",
     field_key: "severity",
     display_name: "Severity",
+    description: "Severity field description.",
     field_type_id: singleType.id,
     field_group_id: groups[0].id,
     is_required: false,
@@ -179,6 +195,7 @@ function existingField(overrides: Partial<FieldDefinition> = {}): FieldDefinitio
       id: groups[0].id,
       group_key: "general",
       display_name: "General",
+      description: "General research metadata group.",
       display_order: 0,
       is_active: true,
     },
@@ -188,6 +205,7 @@ function existingField(overrides: Partial<FieldDefinition> = {}): FieldDefinitio
         field_definition_id: "field",
         option_value: "moderate",
         display_label: "Moderate",
+        description: "Moderate category description.",
         display_order: 1,
         is_active: true,
         usage_count: 18,

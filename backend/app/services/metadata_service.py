@@ -18,6 +18,7 @@ from app.schemas.metadata import (
     FieldOptionCreate,
     FieldOptionUpdate,
 )
+from app.utils.descriptions import is_placeholder_description
 from app.validation.engine import field_has_values
 
 
@@ -122,6 +123,8 @@ def update_field_group(db: Session, group_id: UUID, payload: FieldGroupUpdate) -
         action = "field_group_activated" if values["is_active"] else "field_group_deactivated"
     elif "display_order" in values and values["display_order"] != old_order:
         action = "field_group_reordered"
+    elif "description" in values and values["description"] != old.get("description"):
+        action = "group_description_changed"
     write_metadata_log(
         db,
         entity_type="field_group",
@@ -247,6 +250,7 @@ def create_field_definition_with_options(db: Session, payload: FieldDefinitionCr
                 field_definition_id=field.id,
                 option_value=option_payload.option_value,
                 display_label=option_payload.display_label,
+                description=option_payload.description,
                 display_order=option_payload.display_order if option_payload.display_order is not None else index + 1,
                 is_active=option_payload.is_active,
             )
@@ -291,6 +295,8 @@ def update_field_definition(db: Session, field_id: UUID, payload: FieldDefinitio
         action = "field_activated" if values["is_active"] else "field_deactivated"
     elif "field_group_id" in values and values["field_group_id"] != old_group_id:
         action = "field_group_changed"
+    elif "description" in values and values["description"] != old.get("description"):
+        action = "field_description_changed"
     write_metadata_log(
         db,
         entity_type="field_definition",
@@ -328,6 +334,7 @@ def create_field_option(db: Session, field_id: UUID, payload: FieldOptionCreate)
             field_definition_id=field_id,
             option_value=payload.option_value,
             display_label=payload.display_label,
+            description=payload.description,
             display_order=order,
             is_active=payload.is_active,
         )
@@ -376,6 +383,8 @@ def update_field_option(db: Session, option_id: UUID, payload: FieldOptionUpdate
         action = "category_activated" if values["is_active"] else "category_deactivated"
     elif "display_order" in values and values["display_order"] != old_order:
         action = "category_reordered"
+    elif "description" in values and values["description"] != old.get("description"):
+        action = "category_description_changed"
     write_metadata_log(
         db,
         entity_type="field_option",
@@ -501,6 +510,74 @@ def list_metadata_audit(
     return list(db.scalars(stmt).all())
 
 
+def description_status(db: Session) -> dict:
+    groups = list(db.scalars(select(FieldGroup).where(FieldGroup.is_active.is_(True))).all())
+    fields = list(
+        db.scalars(
+            select(FieldDefinition)
+            .options(selectinload(FieldDefinition.options))
+            .where(FieldDefinition.is_active.is_(True))
+        ).all()
+    )
+    options = list(
+        db.scalars(
+            select(FieldOption)
+            .join(FieldDefinition, FieldDefinition.id == FieldOption.field_definition_id)
+            .where(FieldOption.is_active.is_(True), FieldDefinition.is_active.is_(True))
+            .options(selectinload(FieldOption.field_definition))
+        ).all()
+    )
+    missing_groups = [
+        {"id": group.id, "group_key": group.group_key, "display_name": group.display_name}
+        for group in groups
+        if not _has_description(group.description)
+    ]
+    missing_fields = [
+        {"id": field.id, "field_key": field.field_key, "display_name": field.display_name}
+        for field in fields
+        if not _has_description(field.description)
+    ]
+    missing_options = [
+        {
+            "id": option.id,
+            "field_key": option.field_definition.field_key,
+            "option_value": option.option_value,
+            "display_label": option.display_label,
+        }
+        for option in options
+        if not _has_description(option.description)
+    ]
+    placeholders = []
+    for group in groups:
+        if is_placeholder_description(group.description):
+            placeholders.append(
+                _placeholder_item("field_group", group.id, group.group_key, group.display_name, group.description)
+            )
+    for field in fields:
+        if is_placeholder_description(field.description):
+            placeholders.append(
+                _placeholder_item("field_definition", field.id, field.field_key, field.display_name, field.description)
+            )
+    for option in options:
+        if is_placeholder_description(option.description):
+            placeholders.append(
+                _placeholder_item(
+                    "field_option",
+                    option.id,
+                    f"{option.field_definition.field_key}:{option.option_value}",
+                    option.display_label,
+                    option.description,
+                )
+            )
+    return {
+        "is_complete": not (missing_groups or missing_fields or missing_options or placeholders),
+        "missing_group_descriptions": missing_groups,
+        "missing_field_descriptions": missing_fields,
+        "missing_option_descriptions": missing_options,
+        "placeholder_descriptions": placeholders,
+    }
+
+
 def write_metadata_log(
     db: Session,
     *,
@@ -610,6 +687,7 @@ def _field_snapshot(
         "id": str(field.id),
         "field_key": field.field_key,
         "display_name": field.display_name,
+        "description": field.description,
         "field_type": resolved_type.type_key if resolved_type is not None else str(field.field_type_id),
         "field_group_id": str(field.field_group_id) if field.field_group_id else None,
         "is_required": field.is_required,
@@ -642,6 +720,7 @@ def _option_snapshot(
         "field_key": field.field_key,
         "option_value": option.option_value,
         "display_label": option.display_label,
+        "description": option.description,
         "display_order": option.display_order,
         "is_active": option.is_active,
     }
@@ -650,6 +729,20 @@ def _option_snapshot(
     if confirmation_method is not None:
         data["confirmation_method"] = confirmation_method
     return data
+
+
+def _has_description(value: str | None) -> bool:
+    return bool(value and value.strip())
+
+
+def _placeholder_item(entity_type: str, entity_id: UUID, entity_key: str, display_name: str, description: str) -> dict:
+    return {
+        "entity_type": entity_type,
+        "id": entity_id,
+        "entity_key": entity_key,
+        "display_name": display_name,
+        "description": description,
+    }
 
 
 def _group_snapshot(

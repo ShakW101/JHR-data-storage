@@ -15,7 +15,7 @@ export function DynamicFieldControl({ field, control, error }: Props) {
   const common = {
     label: field.display_name,
     required: field.is_required,
-    helperText: error ?? field.help_text ?? undefined,
+    helperText: error ?? field.description ?? undefined,
     error: Boolean(error),
     fullWidth: true,
   };
@@ -53,7 +53,7 @@ export function DynamicFieldControl({ field, control, error }: Props) {
                   <MenuItem value="true">True</MenuItem>
                   <MenuItem value="false">False</MenuItem>
                 </Select>
-                <FormHelperText>{error ?? field.help_text}</FormHelperText>
+                <FormHelperText>{error ?? field.description}</FormHelperText>
               </FormControl>
             );
           case "category":
@@ -70,7 +70,7 @@ export function DynamicFieldControl({ field, control, error }: Props) {
                       </MenuItem>
                     ))}
                 </Select>
-                <FormHelperText>{error ?? field.help_text}</FormHelperText>
+                <FormHelperText>{error ?? field.description}</FormHelperText>
               </FormControl>
             );
           default:

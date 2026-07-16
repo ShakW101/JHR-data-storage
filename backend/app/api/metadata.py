@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.models.metadata import FieldOption
 from app.schemas.metadata import (
+    DescriptionStatusRead,
     DeleteConfirmation,
     FieldDefinitionCreate,
     FieldDefinitionCreateWithOptions,
@@ -19,10 +20,10 @@ from app.schemas.metadata import (
     FieldOptionCreate,
     FieldOptionRead,
     FieldOptionUpdate,
+    FieldTypeRead,
     FieldUsageRead,
     MetadataAuditRead,
     OptionUsageRead,
-    FieldTypeRead,
 )
 from app.services import metadata_service
 
@@ -32,6 +33,11 @@ router = APIRouter(prefix="/metadata", tags=["metadata"])
 @router.get("/field-types", response_model=list[FieldTypeRead])
 def field_types(db: Session = Depends(get_db)) -> list:
     return metadata_service.list_field_types(db)
+
+
+@router.get("/description-status", response_model=DescriptionStatusRead)
+def description_status(db: Session = Depends(get_db)) -> dict:
+    return metadata_service.description_status(db)
 
 
 @router.get("/field-groups", response_model=list[FieldGroupRead])

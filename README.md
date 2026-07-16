@@ -30,6 +30,8 @@ The backend uses a typed EAV model:
 
 The React UI fetches metadata and dynamically renders forms, tables, details, and field-management screens. The backend independently validates every submitted value using database metadata.
 
+Every field group, field definition, and category option now has a required `Description`. These descriptions are intended to capture the research meaning and context needed for future AI-assisted document extraction. The application does not perform AI extraction yet, and no data is sent to external AI services.
+
 ## Technology
 
 - Desktop: Tauri 2, Rust command for choosing the managed PDF storage folder
@@ -124,11 +126,13 @@ npm test
 
 Use the Fields screen to create a new metadata row. Choose one of the five user-facing field types: Text, Number, Date, Category, or True/False.
 
-For Category fields, the creation dialog shows a category-options editor. Add one or more option rows with stable internal values and display labels before saving. The backend creates the field and initial options in one transaction; if any option is blank or duplicated, the field is not partially created. Category currently stores one selected value per record.
+Each field requires a Description explaining what the value represents and how it should be interpreted. This is separate from placeholder text, numeric unit, category values, and validation rules.
+
+For Category fields, the creation dialog shows a category-options editor. Add one or more option rows with stable internal values, display labels, and option-specific descriptions before saving. The backend creates the field and initial options in one transaction; if any option is blank, undescribed, or duplicated, the field is not partially created. Category currently stores one selected value per record.
 
 Number stores both whole numbers and decimal values in PostgreSQL `NUMERIC`. Decimal places and whole-number preference are validation/display settings, not separate field types.
 
-Direct SQL metadata edits are also supported. After inserting valid metadata rows, use the Refresh Metadata button in the UI. Direct inserts must satisfy database constraints and should not change field type for fields with existing values.
+Direct SQL metadata edits are also supported. After inserting valid metadata rows, use the Refresh Metadata button in the UI. Direct inserts must satisfy database constraints, including non-empty descriptions, and should not change field type for fields with existing values.
 
 ## Field Groups
 
@@ -142,6 +146,8 @@ Groups are metadata rows in PostgreSQL, not frontend constants. The initial grou
 
 Use the Groups screen to add, edit, activate/deactivate, reorder, or delete groups. Reordering writes numeric `display_order` values and immediately refreshes forms and record details. New and edited fields select from active groups; existing fields assigned to inactive groups remain readable.
 
+Group descriptions are required. They should describe the broader research context shared by fields in the group, not merely repeat the group name.
+
 Permanent group deletion requires typing the group display name exactly and is allowed only when no fields reference the group. Move fields to another group first, or deactivate the group if historical organization should be preserved.
 
 The migration corrected supported system metadata from the old steroid typo form to `steroid_*` if it existed. This database already used the corrected steroid keys. It also found `antibiotic_meropenem` as the actual field key and preserved that stable key while displaying it as `Meropenem`.
@@ -152,6 +158,14 @@ Category values must exist in `field_options`. The backend rejects unconfigured 
 
 Options can be added later from the field-management dialog. You can edit display labels, display order, and active state. `option_value` is treated as the stable internal identifier. Permanent option deletion requires typing the option display label exactly and is allowed only when the option usage count is zero. If an option is used by records, deletion is rejected and deactivation is recommended.
 
+Option descriptions are required and scoped to the owning field. Repeated option values such as `Yes`, `No`, and `NM` can have different meanings depending on the field, so their descriptions are stored per field option rather than globally.
+
+## Description Completeness
+
+The backend exposes `/api/metadata/description-status` to report whether active groups, fields, and category options have non-placeholder descriptions. Metadata marked with `TODO:` is valid for storage but is flagged as requiring review. The Fields and Groups screens show warnings and a “Show metadata needing descriptions” filter.
+
+The current migration populated descriptions for existing metadata and flagged one uncertain category option for review: `tod_tachycardia:yo`. Until that placeholder is replaced with a meaningful reviewed description, metadata should not be considered ready for future AI extraction.
+
 ## Field Deactivation And Deletion
 
 Deactivation is reversible: it hides the field from normal active workflows while preserving metadata and historical record values.
@@ -161,6 +175,8 @@ Permanent field deletion is destructive and appears in the field dialog danger z
 ## Metadata Auditing
 
 Metadata changes are written to `metadata_change_log`, including field-group creation, update, activation, deactivation, reordering, deletion, field movement between groups, field creation, update, activation, deactivation, deletion, category creation, update, activation, deactivation, reordering, and deletion. Deletion audit rows preserve identifying snapshots such as group key, field key, display name, option values, usage counts, and confirmation method.
+
+Description creation and changes are audited with metadata actions such as `group_description_created`, `field_description_created`, `category_description_created`, and their corresponding changed actions.
 
 Field-type simplification is also audited with `field_type_migrated` rows. Generate the migration report with:
 

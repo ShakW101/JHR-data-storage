@@ -30,7 +30,7 @@ import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
 import TuneIcon from "@mui/icons-material/Tune";
 
 import { api } from "../api/client";
-import { metadataKeys, useFieldGroups } from "../api/queries";
+import { metadataKeys, useDescriptionStatus, useFieldGroups } from "../api/queries";
 import type { FieldGroup, FieldGroupPayload } from "../types/metadata";
 
 const emptyGroup: FieldGroupPayload = {
@@ -44,6 +44,7 @@ const emptyGroup: FieldGroupPayload = {
 export function FieldGroupsPage() {
   const queryClient = useQueryClient();
   const groups = useFieldGroups();
+  const descriptionStatus = useDescriptionStatus();
   const orderedGroups = useMemo(
     () => [...(groups.data ?? [])].sort((a, b) => a.display_order - b.display_order || a.display_name.localeCompare(b.display_name)),
     [groups.data],
@@ -53,6 +54,28 @@ export function FieldGroupsPage() {
   const [deleteTarget, setDeleteTarget] = useState<FieldGroup | null>(null);
   const [deleteText, setDeleteText] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showNeedsDescriptions, setShowNeedsDescriptions] = useState(false);
+  const groupsNeedingDescription = useMemo(
+    () => new Set(descriptionStatus.data?.missing_group_descriptions.map((item) => item.id) ?? []),
+    [descriptionStatus.data],
+  );
+  const groupsNeedingReview = useMemo(
+    () =>
+      new Set(
+        descriptionStatus.data?.placeholder_descriptions
+          .filter((item) => item.entity_type === "field_group")
+          .map((item) => item.id) ?? [],
+      ),
+    [descriptionStatus.data],
+  );
+  const displayedGroups = useMemo(
+    () =>
+      orderedGroups.filter((group) => {
+        if (!showNeedsDescriptions) return true;
+        return groupsNeedingDescription.has(group.id) || groupsNeedingReview.has(group.id);
+      }),
+    [groupsNeedingDescription, groupsNeedingReview, orderedGroups, showNeedsDescriptions],
+  );
 
   const saveGroup = useMutation({
     mutationFn: ({ id, payload }: { id?: string; payload: FieldGroupPayload | Partial<FieldGroupPayload> }) =>
@@ -104,6 +127,13 @@ export function FieldGroupsPage() {
       {groups.isLoading && <LinearProgress />}
       {groups.error && <Alert severity="error">Field groups could not be loaded.</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
+      {descriptionStatus.data && !descriptionStatus.data.is_complete && (
+        <Alert severity="warning">Some metadata descriptions are missing or require review before future AI-assisted extraction can be enabled.</Alert>
+      )}
+      <FormControlLabel
+        control={<Checkbox checked={showNeedsDescriptions} onChange={(event) => setShowNeedsDescriptions(event.target.checked)} />}
+        label="Show metadata needing descriptions"
+      />
       <Box sx={{ overflowX: "auto", bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
         <Table size="small">
           <TableHead>
@@ -118,11 +148,18 @@ export function FieldGroupsPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {orderedGroups.map((group, index) => {
+            {displayedGroups.map((group) => {
               const fieldCount = group.field_count ?? 0;
+              const orderIndex = orderedGroups.findIndex((item) => item.id === group.id);
               return (
                 <TableRow key={group.id}>
-                  <TableCell>{group.display_name}</TableCell>
+                  <TableCell>
+                    <Stack spacing={0.5}>
+                      <span>{group.display_name}</span>
+                      {groupsNeedingDescription.has(group.id) && <Typography variant="caption" color="error">Description missing</Typography>}
+                      {groupsNeedingReview.has(group.id) && <Typography variant="caption" color="warning.main">Description requires review</Typography>}
+                    </Stack>
+                  </TableCell>
                   <TableCell>{group.group_key}</TableCell>
                   <TableCell>{group.description}</TableCell>
                   <TableCell>{group.display_order}</TableCell>
@@ -131,7 +168,7 @@ export function FieldGroupsPage() {
                   <TableCell align="right">
                     <Tooltip title="Move up">
                       <span>
-                        <IconButton aria-label="Move up" disabled={index === 0 || reorderGroups.isPending} onClick={() => moveGroup(index, -1)}>
+                        <IconButton aria-label="Move up" disabled={orderIndex === 0 || reorderGroups.isPending} onClick={() => moveGroup(orderIndex, -1)}>
                           <KeyboardArrowUpIcon />
                         </IconButton>
                       </span>
@@ -140,8 +177,8 @@ export function FieldGroupsPage() {
                       <span>
                         <IconButton
                           aria-label="Move down"
-                          disabled={index === orderedGroups.length - 1 || reorderGroups.isPending}
-                          onClick={() => moveGroup(index, 1)}
+                          disabled={orderIndex === orderedGroups.length - 1 || reorderGroups.isPending}
+                          onClick={() => moveGroup(orderIndex, 1)}
                         >
                           <KeyboardArrowDownIcon />
                         </IconButton>
@@ -234,8 +271,9 @@ function GroupDialog({
       ...form,
       group_key: form.group_key.trim(),
       display_name: form.display_name.trim(),
-      description: form.description?.trim() || null,
+      description: form.description.trim(),
     };
+    if (!payload.description) return;
     onSave(group ? { ...payload, group_key: undefined } : payload);
   }
 
@@ -253,10 +291,13 @@ function GroupDialog({
           />
           <TextField required label="Display name" value={form.display_name} onChange={(event) => update("display_name", event.target.value)} />
           <TextField
+            required
             label="Description"
             value={form.description ?? ""}
             multiline
             minRows={3}
+            inputProps={{ maxLength: 2000 }}
+            helperText={`${form.description.length}/2000 - Describe the broader research context shared by the fields in this group.`}
             onChange={(event) => update("description", event.target.value)}
           />
           <TextField

@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.common import OrmModel
+from app.utils.descriptions import MAX_DESCRIPTION_LENGTH, validate_description
 
 
 class FieldTypeRead(OrmModel):
@@ -24,7 +25,7 @@ class FieldGroupRead(OrmModel):
     id: UUID
     group_key: str
     display_name: str
-    description: str | None = None
+    description: str
     display_order: int
     is_active: bool
     field_count: int = 0
@@ -33,7 +34,7 @@ class FieldGroupRead(OrmModel):
 class FieldGroupCreate(BaseModel):
     group_key: str = Field(pattern=r"^[a-z0-9_]+$")
     display_name: str
-    description: str | None = None
+    description: str = Field(max_length=MAX_DESCRIPTION_LENGTH)
     display_order: int = 0
     is_active: bool = True
 
@@ -47,13 +48,13 @@ class FieldGroupCreate(BaseModel):
 
     @field_validator("description")
     @classmethod
-    def trim_optional_text(cls, value: str | None) -> str | None:
-        return value.strip() if value is not None else value
+    def trim_description(cls, value: str) -> str:
+        return validate_description(value, entity_label="field group")
 
 
 class FieldGroupUpdate(BaseModel):
     display_name: str | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_LENGTH)
     display_order: int | None = None
     is_active: bool | None = None
 
@@ -70,7 +71,9 @@ class FieldGroupUpdate(BaseModel):
     @field_validator("description")
     @classmethod
     def trim_description(cls, value: str | None) -> str | None:
-        return value.strip() if value is not None else value
+        if value is None:
+            return value
+        return validate_description(value, entity_label="field group")
 
 
 class FieldGroupOrderItem(BaseModel):
@@ -92,6 +95,7 @@ class FieldOptionRead(OrmModel):
     field_definition_id: UUID
     option_value: str
     display_label: str
+    description: str
     display_order: int
     is_active: bool
     usage_count: int = 0
@@ -100,6 +104,7 @@ class FieldOptionRead(OrmModel):
 class FieldOptionCreate(BaseModel):
     option_value: str
     display_label: str
+    description: str = Field(max_length=MAX_DESCRIPTION_LENGTH)
     display_order: int | None = None
     is_active: bool = True
 
@@ -111,9 +116,15 @@ class FieldOptionCreate(BaseModel):
             raise ValueError("Value cannot be blank.")
         return trimmed
 
+    @field_validator("description")
+    @classmethod
+    def trim_description(cls, value: str) -> str:
+        return validate_description(value, entity_label="category option")
+
 
 class FieldOptionUpdate(BaseModel):
     display_label: str | None = None
+    description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_LENGTH)
     display_order: int | None = None
     is_active: bool | None = None
 
@@ -127,12 +138,19 @@ class FieldOptionUpdate(BaseModel):
             raise ValueError("Display label cannot be blank.")
         return trimmed
 
+    @field_validator("description")
+    @classmethod
+    def trim_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return validate_description(value, entity_label="category option")
+
 
 class FieldDefinitionRead(OrmModel):
     id: UUID
     field_key: str
     display_name: str
-    description: str | None = None
+    description: str
     source_column_name: str | None = None
     field_type_id: UUID
     field_group_id: UUID | None = None
@@ -160,7 +178,7 @@ class FieldDefinitionRead(OrmModel):
 class FieldDefinitionCreate(BaseModel):
     field_key: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
     display_name: str
-    description: str | None = None
+    description: str = Field(max_length=MAX_DESCRIPTION_LENGTH)
     source_column_name: str | None = None
     field_type_id: UUID
     field_group_id: UUID | None = None
@@ -188,10 +206,15 @@ class FieldDefinitionCreate(BaseModel):
             raise ValueError("Value cannot be blank.")
         return trimmed
 
+    @field_validator("description")
+    @classmethod
+    def trim_description(cls, value: str) -> str:
+        return validate_description(value, entity_label="field")
+
 
 class FieldDefinitionUpdate(BaseModel):
     display_name: str | None = None
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=MAX_DESCRIPTION_LENGTH)
     field_type_id: UUID | None = None
     field_group_id: UUID | None = None
     is_required: bool | None = None
@@ -219,6 +242,13 @@ class FieldDefinitionUpdate(BaseModel):
         if not trimmed:
             raise ValueError("Display name cannot be blank.")
         return trimmed
+
+    @field_validator("description")
+    @classmethod
+    def trim_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        return validate_description(value, entity_label="field")
 
 
 class FieldDefinitionCreateWithOptions(BaseModel):
@@ -262,3 +292,38 @@ class MetadataAuditRead(OrmModel):
     changed_at: datetime
     changed_by: str | None
     change_source: str
+
+
+class MissingGroupDescriptionRead(BaseModel):
+    id: UUID
+    group_key: str
+    display_name: str
+
+
+class MissingFieldDescriptionRead(BaseModel):
+    id: UUID
+    field_key: str
+    display_name: str
+
+
+class MissingOptionDescriptionRead(BaseModel):
+    id: UUID
+    field_key: str
+    option_value: str
+    display_label: str
+
+
+class PlaceholderDescriptionRead(BaseModel):
+    entity_type: str
+    id: UUID
+    entity_key: str
+    display_name: str
+    description: str
+
+
+class DescriptionStatusRead(BaseModel):
+    is_complete: bool
+    missing_group_descriptions: list[MissingGroupDescriptionRead]
+    missing_field_descriptions: list[MissingFieldDescriptionRead]
+    missing_option_descriptions: list[MissingOptionDescriptionRead]
+    placeholder_descriptions: list[PlaceholderDescriptionRead]

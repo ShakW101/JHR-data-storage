@@ -21,7 +21,7 @@ export interface FieldGroup {
   id: string;
   group_key: string;
   display_name: string;
-  description?: string | null;
+  description: string;
   display_order: number;
   is_active: boolean;
   field_count?: number;
@@ -30,7 +30,7 @@ export interface FieldGroup {
 export interface FieldGroupPayload {
   group_key: string;
   display_name: string;
-  description?: string | null;
+  description: string;
   display_order: number;
   is_active: boolean;
 }
@@ -40,6 +40,7 @@ export interface FieldOption {
   field_definition_id: string;
   option_value: string;
   display_label: string;
+  description: string;
   display_order: number;
   is_active: boolean;
   usage_count?: number;
@@ -49,7 +50,7 @@ export interface FieldDefinition {
   id: string;
   field_key: string;
   display_name: string;
-  description?: string | null;
+  description: string;
   source_column_name?: string | null;
   field_type_id: string;
   field_group_id?: string | null;
@@ -77,6 +78,7 @@ export interface FieldDefinition {
 export interface FieldOptionPayload {
   option_value: string;
   display_label: string;
+  description: string;
   display_order?: number | null;
   is_active: boolean;
 }
@@ -97,4 +99,18 @@ export interface MetadataAudit {
   changed_at: string;
   changed_by?: string | null;
   change_source: string;
+}
+
+export interface DescriptionStatus {
+  is_complete: boolean;
+  missing_group_descriptions: Array<{ id: string; group_key: string; display_name: string }>;
+  missing_field_descriptions: Array<{ id: string; field_key: string; display_name: string }>;
+  missing_option_descriptions: Array<{ id: string; field_key: string; option_value: string; display_label: string }>;
+  placeholder_descriptions: Array<{
+    entity_type: string;
+    id: string;
+    entity_key: string;
+    display_name: string;
+    description: string;
+  }>;
 }
