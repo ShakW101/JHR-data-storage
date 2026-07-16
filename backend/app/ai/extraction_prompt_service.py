@@ -78,6 +78,7 @@ class ExtractionMetadataService:
                         display_name=field.display_name,
                         field_key=field.field_key,
                         description=field.description,
+                        storage_kind=field.field_type.storage_kind,
                         type_label=TYPE_LABELS[field.field_type.storage_kind],
                         display_order=field.display_order,
                         options=options,

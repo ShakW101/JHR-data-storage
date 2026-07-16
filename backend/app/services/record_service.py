@@ -125,6 +125,18 @@ def create_record(db: Session, payload: RecordCreate, *, change_source: str = "a
     db.add(record)
     db.flush()
     write_record_log(db, record_id=record.id, action="record_created", new_value=record.record_identifier, change_source=change_source)
+    if payload.ai_assisted:
+        write_record_log(
+            db,
+            record_id=record.id,
+            action="record_created_after_ai_assistance",
+            new_value={
+                "metadata_revision": payload.ai_metadata_revision,
+                "prompt_sha256": payload.ai_prompt_sha256,
+                "model": payload.ai_model,
+            },
+            change_source="ai_extraction",
+        )
     _apply_values(db, record, normalized, change_source=change_source)
     db.commit()
     db.refresh(record)

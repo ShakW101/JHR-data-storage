@@ -14,6 +14,7 @@ interface Props {
   onStore?: (file: File) => Promise<void>;
   onRemove?: () => Promise<void>;
   onOpen?: () => void;
+  selectedRemoveLabel?: string;
 }
 
 export function PdfControls({
@@ -24,6 +25,7 @@ export function PdfControls({
   onStore,
   onRemove,
   onOpen,
+  selectedRemoveLabel = "Cancel selection",
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const chooseButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -145,7 +147,7 @@ export function PdfControls({
               chooseButtonRef.current?.focus();
             }}
           >
-            Cancel selection
+            {selectedRemoveLabel}
           </Button>
         )}
         <Button variant="outlined" startIcon={<PictureAsPdfIcon />} disabled={!hasStoredPdf || isMissing || isStoring} onClick={onOpen}>

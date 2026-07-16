@@ -19,6 +19,7 @@ class ExtractionField:
     display_name: str
     field_key: str
     description: str
+    storage_kind: str
     type_label: str
     display_order: int
     options: tuple[ExtractionCategoryOption, ...] = ()

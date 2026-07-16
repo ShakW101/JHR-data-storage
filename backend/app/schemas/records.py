@@ -15,6 +15,10 @@ class FieldValueInput(BaseModel):
 class RecordCreate(BaseModel):
     record_identifier: str | None = None
     values: list[FieldValueInput] = Field(default_factory=list)
+    ai_assisted: bool = False
+    ai_prompt_sha256: str | None = None
+    ai_metadata_revision: int | None = None
+    ai_model: str | None = None
 
 
 class RecordUpdate(BaseModel):

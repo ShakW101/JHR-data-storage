@@ -138,7 +138,15 @@ The Records page includes `Copy AI Prompt`, which asks the backend to generate t
 
 Prompt generation has three parts: a hardcoded introduction and extraction rules, a dynamic metadata section from active groups/fields/category options, and a dynamic JSON template from active field keys. The prompt is cached in backend process memory and invalidated when prompt-relevant metadata changes.
 
-This feature still does not send PDFs, records, metadata, or prompts to OpenAI. See [AI_EXTRACTION_PROMPT.md](AI_EXTRACTION_PROMPT.md).
+The prompt preview itself does not send PDFs or records to OpenAI. See [AI_EXTRACTION_PROMPT.md](AI_EXTRACTION_PROMPT.md).
+
+## AI PDF Extraction
+
+The Create Record page includes an optional `Extract Data with AI` action after a PDF is selected. The selected PDF stays temporary in the browser/Tauri page state until the user explicitly clicks extraction. The backend then retrieves the secure OpenAI key, reuses the canonical prompt, builds a strict metadata-driven JSON Schema, uploads the PDF with `purpose="user_data"`, calls the Responses API with `gpt-5.4`, medium reasoning, and `store=false`, validates the structured result, and deletes the temporary OpenAI file.
+
+Valid suggestions are inserted into the unsaved form for human review. Existing manually edited values are preserved by default, and the record is not saved automatically. The selected PDF is stored in the managed PDF directory only after the reviewed record is saved successfully.
+
+See [AI_PDF_EXTRACTION.md](AI_PDF_EXTRACTION.md) for privacy, validation, audit, and smoke-test details.
 
 ## Adding Fields
 

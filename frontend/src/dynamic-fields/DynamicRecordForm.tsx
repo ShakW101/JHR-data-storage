@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { forwardRef, useImperativeHandle, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Alert, Box, Button, Divider, Stack, Typography } from "@mui/material";
 import SaveIcon from "@mui/icons-material/Save";
@@ -14,7 +14,22 @@ interface Props {
   onSubmit: (values: FieldValueInput[]) => Promise<void>;
 }
 
-export function DynamicRecordForm({ fields, initialValues = {}, onSubmit }: Props) {
+export interface ApplyFieldValuesResult {
+  applied: string[];
+  skipped: string[];
+}
+
+export interface DynamicRecordFormHandle {
+  applyFieldValues: (
+    values: Record<string, unknown>,
+    options?: { preserveDirty?: boolean },
+  ) => ApplyFieldValuesResult;
+}
+
+export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(function DynamicRecordForm(
+  { fields, initialValues = {}, onSubmit },
+  ref,
+) {
   const [apiErrors, setApiErrors] = useState<Record<string, string>>({});
   const defaultValues = useMemo(() => {
     const result: Record<string, unknown> = {};
@@ -26,8 +41,33 @@ export function DynamicRecordForm({ fields, initialValues = {}, onSubmit }: Prop
     return result;
   }, [fields, initialValues]);
 
-  const { control, handleSubmit, formState } = useForm<Record<string, unknown>>({ defaultValues, values: defaultValues });
+  const { control, handleSubmit, formState, getValues, setValue } = useForm<Record<string, unknown>>({ defaultValues, values: defaultValues });
   const groups = groupFields(fields.filter((field) => field.is_active));
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      applyFieldValues(values, options = {}) {
+        const preserveDirty = options.preserveDirty ?? true;
+        const applied: string[] = [];
+        const skipped: string[] = [];
+        for (const field of fields.filter((item) => item.is_active)) {
+          if (!(field.field_key in values)) continue;
+          const nextValue = valueForForm(field, values[field.field_key]);
+          const currentValue = getValues(field.field_key);
+          const isDirty = Boolean((formState.dirtyFields as Record<string, unknown>)[field.field_key]);
+          if (preserveDirty && isDirty && !isBlank(currentValue)) {
+            skipped.push(field.field_key);
+            continue;
+          }
+          setValue(field.field_key, nextValue, { shouldDirty: true, shouldTouch: true, shouldValidate: true });
+          applied.push(field.field_key);
+        }
+        return { applied, skipped };
+      },
+    }),
+    [fields, formState.dirtyFields, getValues, setValue],
+  );
 
   async function submit(values: Record<string, unknown>) {
     setApiErrors({});
@@ -75,7 +115,7 @@ export function DynamicRecordForm({ fields, initialValues = {}, onSubmit }: Prop
       </Stack>
     </Box>
   );
-}
+});
 
 function groupFields(fields: FieldDefinition[]) {
   const groups = new Map<
@@ -106,4 +146,17 @@ function groupFields(fields: FieldDefinition[]) {
       fields: [...group.fields].sort((a, b) => a.display_order - b.display_order || a.display_name.localeCompare(b.display_name)),
     }))
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+}
+
+function valueForForm(field: FieldDefinition, value: unknown): unknown {
+  if (value === null || value === undefined) return emptyValueForField(field);
+  if (field.field_type.storage_kind === "boolean") {
+    if (typeof value === "boolean") return value ? "true" : "false";
+    return value;
+  }
+  return value;
+}
+
+function isBlank(value: unknown): boolean {
+  return value === null || value === undefined || (typeof value === "string" && value.trim() === "");
 }

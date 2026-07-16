@@ -221,6 +221,28 @@ class OpenAISettingsService:
             "status": self.get_status(db),
         }
 
+    def get_api_key(self, db: Session) -> str:
+        settings = self._get_settings(db, create=True)
+        if not self.credential_store.is_available():
+            self._audit_security_event(
+                db,
+                settings,
+                action="openai_secure_storage_unavailable",
+                error_code="OPENAI_SECURE_STORAGE_UNAVAILABLE",
+            )
+            raise OpenAIConfigurationError(
+                "OPENAI_SECURE_STORAGE_UNAVAILABLE",
+                "Secure credential storage is unavailable on this system.",
+            )
+        api_key = self.credential_store.get()
+        if not settings.configured or not api_key:
+            self._mark_missing_credential(db, settings)
+            raise OpenAIConfigurationError(
+                "OPENAI_KEY_NOT_CONFIGURED",
+                "No OpenAI API key is configured.",
+            )
+        return api_key
+
     def _record_test_result(
         self,
         db: Session,

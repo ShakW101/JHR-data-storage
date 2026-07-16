@@ -41,3 +41,28 @@ class ExtractionPromptErrorResponse(BaseModel):
     missing_fields: list[dict]
     missing_options: list[dict]
     placeholder_descriptions: list[dict]
+
+
+class ExtractionFieldWarning(BaseModel):
+    field_key: str | None = None
+    code: str
+    message: str
+
+
+class ExtractionUsage(BaseModel):
+    input_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    output_tokens: int | None = None
+    reasoning_tokens: int | None = None
+    total_tokens: int | None = None
+
+
+class RecordExtractionResult(BaseModel):
+    status: str
+    values: dict[str, object | None]
+    warnings: list[ExtractionFieldWarning]
+    metadata_revision: int
+    prompt_sha256: str
+    model: str
+    reasoning_effort: str
+    usage: ExtractionUsage | None = None

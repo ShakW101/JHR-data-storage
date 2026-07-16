@@ -18,6 +18,7 @@ import type {
   PdfStatus,
   PdfStorageSettings,
   PdfStorageTestResult,
+  RecordExtractionResult,
   RecordDetail,
   RecordListResponse,
 } from "../types/records";
@@ -89,8 +90,24 @@ export const api = {
     return request<RecordListResponse>(`/records?${query}`);
   },
   record: (id: string) => request<RecordDetail>(`/records/${id}`),
-  createRecord: (values: FieldValueInput[]) =>
-    request<RecordDetail>("/records", { method: "POST", body: JSON.stringify({ values }) }),
+  createRecord: (
+    values: FieldValueInput[],
+    aiContext?: { ai_prompt_sha256: string; ai_metadata_revision: number; ai_model: string },
+  ) =>
+    request<RecordDetail>("/records", {
+      method: "POST",
+      body: JSON.stringify({
+        values,
+        ...(aiContext
+          ? {
+              ai_assisted: true,
+              ai_prompt_sha256: aiContext.ai_prompt_sha256,
+              ai_metadata_revision: aiContext.ai_metadata_revision,
+              ai_model: aiContext.ai_model,
+            }
+          : {}),
+      }),
+    }),
   updateRecord: (id: string, values: FieldValueInput[], version: number) =>
     request<RecordDetail>(`/records/${id}`, { method: "PATCH", body: JSON.stringify({ values, version }) }),
   softDeleteRecord: (id: string) => request<RecordDetail>(`/records/${id}/soft-delete`, { method: "POST" }),
@@ -116,6 +133,12 @@ export const api = {
   testOpenAIKey: () => request<OpenAITestResult>("/settings/openai/test", { method: "POST" }),
   extractionPrompt: () => request<GeneratedExtractionPrompt>("/ai/extraction-prompt"),
   regenerateExtractionPrompt: () => request<GeneratedExtractionPrompt>("/ai/extraction-prompt/regenerate", { method: "POST" }),
+  extractRecordFromPdf: (file: File, client_extraction_id: string) => {
+    const body = new FormData();
+    body.append("pdf", file);
+    body.append("client_extraction_id", client_extraction_id);
+    return request<RecordExtractionResult>("/ai/record-extractions", { method: "POST", body });
+  },
   audit: (id: string) => request<AuditLog[]>(`/records/${id}/audit`),
   exportCsvUrl: () => `${API_BASE_URL}/csv/export`,
 };

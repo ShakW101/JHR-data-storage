@@ -104,3 +104,28 @@ export interface GeneratedExtractionPrompt {
   prompt_sha256: string;
   metrics: ExtractionPromptMetrics;
 }
+
+export interface ExtractionFieldWarning {
+  field_key?: string | null;
+  code: string;
+  message: string;
+}
+
+export interface ExtractionUsage {
+  input_tokens?: number | null;
+  cached_input_tokens?: number | null;
+  output_tokens?: number | null;
+  reasoning_tokens?: number | null;
+  total_tokens?: number | null;
+}
+
+export interface RecordExtractionResult {
+  status: "success" | "completed_with_warnings" | string;
+  values: Record<string, unknown>;
+  warnings: ExtractionFieldWarning[];
+  metadata_revision: number;
+  prompt_sha256: string;
+  model: string;
+  reasoning_effort: string;
+  usage?: ExtractionUsage | null;
+}

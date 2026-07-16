@@ -51,6 +51,22 @@ AI extraction prompt generation is backend-only. `ExtractionPromptBuilder` owns 
 
 Prompt generation does not read record values, PDF metadata, OpenAI API keys, filesystem paths, or user data, and it does not call OpenAI.
 
+## AI PDF Extraction
+
+AI PDF extraction is available only on the Create Record page. React holds the selected PDF as a temporary `File` object and sends it to FastAPI only after the user clicks `Extract Data with AI`. The frontend does not send the OpenAI key, prompt text, model, schema, reasoning effort, or metadata descriptions.
+
+FastAPI coordinates extraction through backend-only services:
+
+- `ExtractionPromptService` supplies the canonical cached prompt and checksum.
+- `ExtractionSchemaBuilder` builds the strict JSON Schema from active metadata.
+- `OpenAISettingsService` retrieves the API key from secure storage.
+- `OpenAIFileService` uploads the PDF with `purpose="user_data"`, calls Responses, and deletes the temporary OpenAI file.
+- `ExtractionResponseValidator` validates returned values against live metadata before the form is populated.
+
+The Responses call uses `gpt-5.4`, medium reasoning, PDF detail `auto`, `max_output_tokens=4000`, and `store=false`. Number fields are extracted as decimal strings and validated with `Decimal` so meaningful zeros are preserved.
+
+Audit rows for extraction store only safe operational metadata such as model, reasoning effort, metadata revision, prompt SHA-256, counts, warnings, token usage, duration, and cleanup status. They do not store PDF bytes, prompt text, extracted patient values, API keys, authorization headers, or raw OpenAI responses.
+
 ## Metadata Deletion Rules
 
 Category options are deleted only when usage is zero in `record_values.single_option_id`. The backend checks usage in the delete transaction, and restrictive foreign keys protect against races.
