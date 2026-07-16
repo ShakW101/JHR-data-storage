@@ -43,6 +43,14 @@ PostgreSQL stores only safe metadata in `openai_settings`: configured status, cr
 
 The current OpenAI test path performs only an explicit user-triggered authentication check through the OpenAI model-list endpoint. It sends no PDFs, record values, metadata descriptions, prompts, or patient information. Future AI extraction should reuse the backend client factory rather than constructing clients in route handlers.
 
+## AI Prompt Generation
+
+AI extraction prompt generation is backend-only. `ExtractionPromptBuilder` owns the canonical introduction, dynamic metadata section formatting, dynamic JSON-template generation, and closing instruction. React only calls `/ai/extraction-prompt` and copies or previews the returned prompt.
+
+`ExtractionPromptService` coordinates metadata loading, description-completeness checks, deterministic prompt generation, SHA-256 checksums, metrics, and process-memory caching. The cache is keyed by `metadata_state.metadata_revision`; metadata-service mutations bump that revision and invalidate the in-memory prompt after successful commits.
+
+Prompt generation does not read record values, PDF metadata, OpenAI API keys, filesystem paths, or user data, and it does not call OpenAI.
+
 ## Metadata Deletion Rules
 
 Category options are deleted only when usage is zero in `record_values.single_option_id`. The backend checks usage in the delete transaction, and restrictive foreign keys protect against races.

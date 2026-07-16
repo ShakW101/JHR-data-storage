@@ -6,6 +6,10 @@ import {
   Box,
   Button,
   Checkbox,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
   FormControlLabel,
   IconButton,
   LinearProgress,
@@ -26,10 +30,12 @@ import EditIcon from "@mui/icons-material/Edit";
 import RestoreIcon from "@mui/icons-material/Restore";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import DownloadIcon from "@mui/icons-material/Download";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 
 import { api } from "../api/client";
 import { useFields } from "../api/queries";
 import { formatValue } from "../dynamic-fields/valueFormatting";
+import type { GeneratedExtractionPrompt } from "../types/records";
 
 export function RecordsPage() {
   const queryClient = useQueryClient();
@@ -37,6 +43,10 @@ export function RecordsPage() {
   const [pageSize, setPageSize] = useState(25);
   const [search, setSearch] = useState("");
   const [includeDeleted, setIncludeDeleted] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [promptError, setPromptError] = useState<string | null>(null);
+  const [promptPreview, setPromptPreview] = useState<GeneratedExtractionPrompt | null>(null);
+  const [promptDialogOpen, setPromptDialogOpen] = useState(false);
   const fieldsQuery = useFields(true);
   const recordsQuery = useQuery({
     queryKey: ["records", page, pageSize, search, includeDeleted],
@@ -49,6 +59,37 @@ export function RecordsPage() {
   const deleteMutation = useMutation({
     mutationFn: api.softDeleteRecord,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["records"] }),
+  });
+  const promptMutation = useMutation({
+    mutationFn: api.extractionPrompt,
+    onSuccess: async (result) => {
+      setPromptPreview(result);
+      setPromptError(null);
+      try {
+        await navigator.clipboard.writeText(result.prompt);
+        setMessage(result.was_regenerated ? "AI extraction prompt regenerated and copied." : "AI extraction prompt copied to the clipboard.");
+      } catch {
+        setPromptDialogOpen(true);
+        setMessage(null);
+        setPromptError("Clipboard access was blocked. Use the prompt preview to copy it manually.");
+      }
+    },
+    onError: (error) => {
+      setMessage(null);
+      setPromptError(errorMessage(error, "AI extraction prompt could not be prepared."));
+    },
+  });
+  const previewMutation = useMutation({
+    mutationFn: api.extractionPrompt,
+    onSuccess: (result) => {
+      setPromptPreview(result);
+      setPromptDialogOpen(true);
+      setPromptError(null);
+    },
+    onError: (error) => {
+      setMessage(null);
+      setPromptError(errorMessage(error, "AI extraction prompt could not be prepared."));
+    },
   });
 
   const tableFields = useMemo(
@@ -68,6 +109,20 @@ export function RecordsPage() {
         <Button href={api.exportCsvUrl()} startIcon={<DownloadIcon />}>
           Export CSV
         </Button>
+        <Tooltip title="Generate the current AI extraction prompt and copy it to the clipboard.">
+          <span>
+            <Button
+              startIcon={<ContentCopyIcon />}
+              disabled={promptMutation.isPending || previewMutation.isPending}
+              onClick={() => promptMutation.mutate()}
+            >
+              {promptMutation.isPending ? "Preparing prompt..." : "Copy AI Prompt"}
+            </Button>
+          </span>
+        </Tooltip>
+        <Button disabled={promptMutation.isPending || previewMutation.isPending} onClick={() => previewMutation.mutate()}>
+          Preview AI Prompt
+        </Button>
       </Stack>
       <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
         <TextField label="Search" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ maxWidth: 420 }} fullWidth />
@@ -78,6 +133,8 @@ export function RecordsPage() {
       </Stack>
       {(recordsQuery.isLoading || fieldsQuery.isLoading) && <LinearProgress />}
       {recordsQuery.error && <Alert severity="error">Records could not be loaded.</Alert>}
+      {message && <Alert severity="success">{message}</Alert>}
+      {promptError && <Alert severity="error">{promptError}</Alert>}
       <Box sx={{ overflowX: "auto", bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
         <Table size="small">
           <TableHead>
@@ -139,6 +196,77 @@ export function RecordsPage() {
           setPage(0);
         }}
       />
+      <PromptPreviewDialog
+        open={promptDialogOpen}
+        prompt={promptPreview}
+        onClose={() => setPromptDialogOpen(false)}
+        onCopy={async () => {
+          if (!promptPreview) return;
+          await navigator.clipboard.writeText(promptPreview.prompt);
+          setMessage("AI extraction prompt copied to the clipboard.");
+          setPromptError(null);
+        }}
+      />
     </Stack>
   );
+}
+
+function PromptPreviewDialog({
+  open,
+  prompt,
+  onClose,
+  onCopy,
+}: {
+  open: boolean;
+  prompt: GeneratedExtractionPrompt | null;
+  onClose: () => void;
+  onCopy: () => Promise<void>;
+}) {
+  const textAreaId = "ai-prompt-preview";
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
+      <DialogTitle>AI Extraction Prompt Preview</DialogTitle>
+      <DialogContent>
+        {prompt && (
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Typography variant="body2">Generated: {new Date(prompt.generated_at).toLocaleString()}</Typography>
+            <Typography variant="body2">Metadata revision: {prompt.metadata_revision}</Typography>
+            <Typography variant="body2">Source: {prompt.is_cached ? "Cached" : "Regenerated"}</Typography>
+            <Typography variant="body2">Checksum: {prompt.prompt_sha256}</Typography>
+            <Typography variant="body2">
+              Characters: {prompt.metrics.character_count}; groups: {prompt.metrics.group_count}; fields: {prompt.metrics.field_count}; category options: {prompt.metrics.category_option_count}
+            </Typography>
+            <TextField
+              label="Generated AI prompt"
+              id={textAreaId}
+              value={prompt.prompt}
+              multiline
+              minRows={18}
+              fullWidth
+              InputProps={{ readOnly: true, sx: { fontFamily: "monospace", fontSize: 13 } }}
+            />
+          </Stack>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button
+          onClick={() => {
+            const element = document.getElementById(textAreaId) as HTMLTextAreaElement | null;
+            element?.select();
+          }}
+        >
+          Select All
+        </Button>
+        <Button onClick={onCopy}>Copy</Button>
+        <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  const detail = (error as { detail?: unknown })?.detail;
+  if (detail && typeof detail === "object" && "message" in detail) return String((detail as { message: unknown }).message);
+  if (typeof detail === "string") return detail;
+  return fallback;
 }

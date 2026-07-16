@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+from pydantic import BaseModel
+
+
+class ExtractionPromptMetrics(BaseModel):
+    character_count: int
+    byte_count: int
+    group_count: int
+    field_count: int
+    category_option_count: int
+
+
+class GeneratedExtractionPrompt(BaseModel):
+    prompt: str
+    generated_at: datetime
+    metadata_revision: int
+    was_regenerated: bool
+    is_cached: bool
+    prompt_sha256: str
+    metrics: ExtractionPromptMetrics
+
+
+class ExtractionPromptStatus(BaseModel):
+    is_generated: bool
+    regeneration_required: bool
+    generated_at: datetime | None = None
+    cached_metadata_revision: int | None = None
+    current_metadata_revision: int
+    metadata_complete: bool
+    prompt_sha256: str | None = None
+    metrics: ExtractionPromptMetrics | None = None
+
+
+class ExtractionPromptErrorResponse(BaseModel):
+    error_code: str
+    message: str
+    missing_groups: list[dict]
+    missing_fields: list[dict]
+    missing_options: list[dict]
+    placeholder_descriptions: list[dict]

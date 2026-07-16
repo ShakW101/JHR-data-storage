@@ -113,6 +113,12 @@ erDiagram
     timestamp created_at
     timestamp updated_at
   }
+
+  metadata_state {
+    int id PK
+    int metadata_revision
+    timestamp updated_at
+  }
 ```
 
 Deletion is restrictive for research data. Records are soft-deleted. Fields and options that have values should be deactivated rather than deleted.
@@ -128,3 +134,5 @@ Field groups are ordered by `display_order` and then display name. The initial g
 For managed PDFs, `records.pdf_path` refers only to the application-managed copy in the configured storage directory. It must not be treated as the original source path selected by the user. `app_settings` currently stores `pdf_storage_directory`.
 
 `openai_settings` stores only non-secret OpenAI API-key metadata. The complete API key is not stored in PostgreSQL; it is stored through Windows Credential Manager via Python `keyring` using service `JHRRecordManager.OpenAI` and account `openai_api_key`. Safe metadata includes configured status, credential reference, last four characters, timestamps, and sanitized test errors.
+
+`metadata_state` stores a singleton metadata revision used by the backend AI extraction prompt cache. The generated prompt itself is not stored in PostgreSQL.

@@ -2,7 +2,7 @@ from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.api import settings as settings_api
@@ -114,6 +114,9 @@ def test_remove_key_is_idempotent_and_clears_safe_metadata(db: Session):
 
 
 def test_secure_status_reconciles_stale_database_metadata(db: Session):
+    db.execute(delete(OpenAISettings).where(OpenAISettings.provider == "openai"))
+    db.flush()
+
     settings = OpenAISettings(
         provider="openai",
         configured=True,

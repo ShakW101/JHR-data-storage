@@ -4,6 +4,10 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from app.ai.metadata_revision import (
+    invalidate_prompt_cache_after_commit,
+    mark_extraction_metadata_changed,
+)
 from app.models.audit import MetadataChangeLog
 from app.models.metadata import FieldDefinition, FieldGroup, FieldOption, FieldType
 from app.models.records import RecordValue
@@ -41,6 +45,13 @@ SUPPORTED_FIELD_TYPE_ORDER = {type_key: index for index, (type_key, *_rest) in e
 
 OBSOLETE_FIELD_TYPE_MESSAGE = "Unsupported field type. Choose Text, Number, Date, Category, or True/False."
 GENERAL_GROUP_KEY = "general"
+
+
+def _commit_prompt_relevant_metadata_change(db: Session, trigger: str) -> None:
+    mark_extraction_metadata_changed(db, trigger=trigger)
+    db.commit()
+    invalidate_prompt_cache_after_commit()
+
 
 def seed_field_types(db: Session) -> None:
     existing = {ft.type_key for ft in db.scalars(select(FieldType)).all()}
@@ -100,7 +111,7 @@ def create_field_group(db: Session, payload: FieldGroupCreate) -> FieldGroup:
         action="field_group_created",
         new_value=_group_snapshot(group),
     )
-    db.commit()
+    _commit_prompt_relevant_metadata_change(db, "field_group_created")
     db.refresh(group)
     group.field_count = 0
     return group
@@ -134,7 +145,7 @@ def update_field_group(db: Session, group_id: UUID, payload: FieldGroupUpdate) -
         old_value=old,
         new_value=_group_snapshot(group),
     )
-    db.commit()
+    _commit_prompt_relevant_metadata_change(db, action)
     db.refresh(group)
     group.field_count = field_group_usage_count(db, group.id)
     return group
@@ -150,10 +161,12 @@ def reorder_field_groups(db: Session, payload: FieldGroupReorder) -> list[FieldG
     missing = [group_id for group_id in ids if group_id not in groups]
     if missing:
         raise ValueError("One or more field groups were not found.")
+    changed = False
     for item in payload.groups:
         group = groups[item.id]
         if group.display_order == item.display_order:
             continue
+        changed = True
         old = _group_snapshot(group)
         group.display_order = item.display_order
         write_metadata_log(
@@ -165,7 +178,10 @@ def reorder_field_groups(db: Session, payload: FieldGroupReorder) -> list[FieldG
             old_value=old,
             new_value=_group_snapshot(group),
         )
-    db.commit()
+    if changed:
+        _commit_prompt_relevant_metadata_change(db, "field_group_reordered")
+    else:
+        db.commit()
     return list_field_groups(db)
 
 
@@ -192,7 +208,7 @@ def delete_field_group(db: Session, group_id: UUID, confirmation: DeleteConfirma
             action="field_group_deleted",
             old_value=old,
         )
-        db.commit()
+        _commit_prompt_relevant_metadata_change(db, "field_group_deleted")
     except IntegrityError as exc:
         db.rollback()
         raise MetadataConflictError("This group cannot be deleted because fields reference it.") from exc
@@ -264,7 +280,7 @@ def create_field_definition_with_options(db: Session, payload: FieldDefinitionCr
                 action="category_created",
                 new_value=_option_snapshot(option, field),
             )
-        db.commit()
+        _commit_prompt_relevant_metadata_change(db, "field_created")
         db.refresh(field)
         return field
     except Exception:
@@ -306,7 +322,7 @@ def update_field_definition(db: Session, field_id: UUID, payload: FieldDefinitio
         old_value=old,
         new_value=_field_snapshot(field),
     )
-    db.commit()
+    _commit_prompt_relevant_metadata_change(db, action)
     db.refresh(field)
     return field
 
@@ -348,7 +364,7 @@ def create_field_option(db: Session, field_id: UUID, payload: FieldOptionCreate)
             action="category_created",
             new_value=_option_snapshot(option, field),
         )
-        db.commit()
+        _commit_prompt_relevant_metadata_change(db, "category_created")
         db.refresh(option)
         option.usage_count = 0
         return option
@@ -394,7 +410,7 @@ def update_field_option(db: Session, option_id: UUID, payload: FieldOptionUpdate
         old_value=old,
         new_value=_option_snapshot(option, field),
     )
-    db.commit()
+    _commit_prompt_relevant_metadata_change(db, action)
     db.refresh(option)
     option.usage_count = option_usage_count(db, option.id)
     return option
@@ -426,7 +442,7 @@ def delete_field_option(db: Session, option_id: UUID, confirmation: DeleteConfir
             action="category_deleted",
             old_value=old,
         )
-        db.commit()
+        _commit_prompt_relevant_metadata_change(db, "category_deleted")
     except IntegrityError as exc:
         db.rollback()
         raise MetadataConflictError("This option cannot be deleted because it is referenced.") from exc
@@ -459,7 +475,7 @@ def delete_field_definition(db: Session, field_id: UUID, confirmation: DeleteCon
             action="field_deleted",
             old_value=old,
         )
-        db.commit()
+        _commit_prompt_relevant_metadata_change(db, "field_deleted")
     except IntegrityError as exc:
         db.rollback()
         raise MetadataConflictError("This field cannot be deleted because it is referenced.") from exc

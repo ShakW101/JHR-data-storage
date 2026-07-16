@@ -11,6 +11,7 @@ import type {
 } from "../types/metadata";
 import type {
   AuditLog,
+  GeneratedExtractionPrompt,
   FieldValueInput,
   OpenAIStatus,
   OpenAITestResult,
@@ -113,6 +114,8 @@ export const api = {
     request<OpenAIStatus>("/settings/openai/api-key", { method: "PUT", body: JSON.stringify({ api_key }) }),
   removeOpenAIKey: () => request<OpenAIStatus>("/settings/openai/api-key", { method: "DELETE" }),
   testOpenAIKey: () => request<OpenAITestResult>("/settings/openai/test", { method: "POST" }),
+  extractionPrompt: () => request<GeneratedExtractionPrompt>("/ai/extraction-prompt"),
+  regenerateExtractionPrompt: () => request<GeneratedExtractionPrompt>("/ai/extraction-prompt/regenerate", { method: "POST" }),
   audit: (id: string) => request<AuditLog[]>(`/records/${id}/audit`),
   exportCsvUrl: () => `${API_BASE_URL}/csv/export`,
 };

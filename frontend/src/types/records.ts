@@ -86,3 +86,21 @@ export interface OpenAITestResult {
   message: string;
   status: OpenAIStatus;
 }
+
+export interface ExtractionPromptMetrics {
+  character_count: number;
+  byte_count: number;
+  group_count: number;
+  field_count: number;
+  category_option_count: number;
+}
+
+export interface GeneratedExtractionPrompt {
+  prompt: string;
+  generated_at: string;
+  metadata_revision: number;
+  was_regenerated: boolean;
+  is_cached: boolean;
+  prompt_sha256: string;
+  metrics: ExtractionPromptMetrics;
+}

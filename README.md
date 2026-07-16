@@ -132,6 +132,14 @@ The Test connection action uses the backend to retrieve the key and call OpenAI'
 
 See [OPENAI_CONFIGURATION.md](OPENAI_CONFIGURATION.md) for details.
 
+## AI Extraction Prompt
+
+The Records page includes `Copy AI Prompt`, which asks the backend to generate the canonical metadata-driven extraction prompt and copies the exact returned text to the clipboard. The frontend does not build the prompt.
+
+Prompt generation has three parts: a hardcoded introduction and extraction rules, a dynamic metadata section from active groups/fields/category options, and a dynamic JSON template from active field keys. The prompt is cached in backend process memory and invalidated when prompt-relevant metadata changes.
+
+This feature still does not send PDFs, records, metadata, or prompts to OpenAI. See [AI_EXTRACTION_PROMPT.md](AI_EXTRACTION_PROMPT.md).
+
 ## Adding Fields
 
 Use the Fields screen to create a new metadata row. Choose one of the five user-facing field types: Text, Number, Date, Category, or True/False.

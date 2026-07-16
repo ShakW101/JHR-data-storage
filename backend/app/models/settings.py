@@ -37,3 +37,13 @@ class OpenAISettings(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+
+class MetadataState(Base):
+    __tablename__ = "metadata_state"
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    metadata_revision: Mapped[int] = mapped_column(nullable=False, default=1)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
