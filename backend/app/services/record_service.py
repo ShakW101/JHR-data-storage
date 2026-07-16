@@ -12,6 +12,7 @@ from app.models.records import Record, RecordValue
 from app.schemas.records import FieldValueInput, RecordCreate, RecordListItem, RecordListResponse, RecordUpdate
 from app.services.audit_service import write_record_log
 from app.services.pdf_storage_service import get_storage_directory, pdf_status
+from app.utils.numbers import format_decimal
 from app.validation.engine import MetadataValidator, NormalizedValue
 
 
@@ -29,7 +30,7 @@ def _serialize_record_value(rv: RecordValue, field: FieldDefinition) -> Any:
     if kind == "number":
         if rv.number_value is None:
             return None
-        return format(rv.number_value, "f").rstrip("0").rstrip(".") or "0"
+        return format_decimal(rv.number_value)
     if kind == "boolean":
         return rv.boolean_value
     if kind == "date":

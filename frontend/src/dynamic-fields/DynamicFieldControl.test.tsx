@@ -1,8 +1,11 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useForm } from "react-hook-form";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DynamicFieldControl } from "./DynamicFieldControl";
+import { DynamicRecordForm } from "./DynamicRecordForm";
+import { formatNumberForDisplay } from "./valueFormatting";
 import type { FieldDefinition } from "../types/metadata";
 
 function baseField(overrides: Partial<FieldDefinition>): FieldDefinition {
@@ -44,7 +47,8 @@ function Harness({ field }: { field: FieldDefinition }) {
 describe("DynamicFieldControl", () => {
   it("renders number inputs from metadata", () => {
     render(<Harness field={baseField({})} />);
-    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "number");
+    expect(screen.getByLabelText("Age")).toHaveAttribute("type", "text");
+    expect(screen.getByLabelText("Age")).toHaveAttribute("inputmode", "decimal");
   });
 
   it("renders text inputs from metadata", () => {
@@ -88,5 +92,38 @@ describe("DynamicFieldControl", () => {
   it("marks required fields", () => {
     render(<Harness field={baseField({ is_required: true })} />);
     expect(screen.getByLabelText(/Age/)).toBeRequired();
+  });
+
+  it.each(["30", "40", "100", "120", "30.00", "30.05", "0", "-30.50"])(
+    "submits Number value %s without stripping integer zeros",
+    async (value) => {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      render(<DynamicRecordForm fields={[baseField({})]} onSubmit={onSubmit} />);
+
+      await user.type(screen.getByLabelText("Age"), value);
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(onSubmit).toHaveBeenCalledWith([{ field_key: "age", value }]);
+    },
+  );
+
+  it("displays existing Number values without corrupting integer zeros", () => {
+    render(<DynamicRecordForm fields={[baseField({})]} initialValues={{ age: "30" }} onSubmit={vi.fn()} />);
+    expect(screen.getByLabelText("Age")).toHaveValue("30");
+  });
+
+  it("formats Number values by trimming only fractional trailing zeros", () => {
+    expect(formatNumberForDisplay("30")).toBe("30");
+    expect(formatNumberForDisplay("40")).toBe("40");
+    expect(formatNumberForDisplay("100")).toBe("100");
+    expect(formatNumberForDisplay("120")).toBe("120");
+    expect(formatNumberForDisplay("30.00")).toBe("30");
+    expect(formatNumberForDisplay("30.05")).toBe("30.05");
+    expect(formatNumberForDisplay("0.50")).toBe("0.5");
+    expect(formatNumberForDisplay("0.05")).toBe("0.05");
+    expect(formatNumberForDisplay("100.10")).toBe("100.1");
+    expect(formatNumberForDisplay("100.01")).toBe("100.01");
+    expect(formatNumberForDisplay("-30.50")).toBe("-30.5");
   });
 });

@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Select, func, select
@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.metadata import FieldDefinition, FieldOption
 from app.models.records import RecordValue
 from app.schemas.common import ApiError
+from app.utils.numbers import NumberParseError, parse_decimal
 
 
 class ValidationFailure(Exception):
@@ -109,8 +110,8 @@ class MetadataValidator:
             return NormalizedValue(field, storage_kind, str(value).strip())
         if storage_kind == "number":
             try:
-                parsed = Decimal(str(value).strip())
-            except (InvalidOperation, ValueError):
+                parsed = parse_decimal(value)
+            except NumberParseError:
                 errors.append(_error(field, "invalid_number", "Enter a valid number."))
                 return None
             self._validate_min_max(field, parsed, errors)

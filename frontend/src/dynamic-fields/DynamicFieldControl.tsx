@@ -32,8 +32,9 @@ export function DynamicFieldControl({ field, control, error }: Props) {
               <TextField
                 {...common}
                 {...rhf}
-                type="number"
+                type="text"
                 inputProps={{
+                  inputMode: "decimal",
                   step: field.decimal_places ? 1 / 10 ** field.decimal_places : "any",
                   min: field.minimum_value ?? undefined,
                   max: field.maximum_value ?? undefined,
