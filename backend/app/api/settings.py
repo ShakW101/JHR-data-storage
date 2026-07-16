@@ -3,7 +3,12 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.database.session import get_db
+from app.integrations.openai.exceptions import OpenAIConfigurationError
+from app.integrations.openai.service import OpenAISettingsService
 from app.schemas.settings import (
+    OpenAIKeySaveRequest,
+    OpenAIStatusRead,
+    OpenAITestResult,
     PdfStorageSettingsRead,
     PdfStorageSettingsUpdate,
     PdfStorageTestRequest,
@@ -12,6 +17,7 @@ from app.schemas.settings import (
 from app.services import pdf_storage_service
 
 router = APIRouter(prefix="/settings", tags=["settings"])
+openai_settings_service = OpenAISettingsService()
 
 
 @router.get("/pdf-storage", response_model=PdfStorageSettingsRead)
@@ -40,3 +46,37 @@ def update_pdf_storage(payload: PdfStorageSettingsUpdate, db: Session = Depends(
 @router.post("/pdf-storage/test", response_model=PdfStorageTestResult)
 def test_pdf_storage(payload: PdfStorageTestRequest):
     return pdf_storage_service.validate_storage_directory(payload.pdf_storage_directory, create=True)
+
+
+@router.get("/openai/status", response_model=OpenAIStatusRead)
+def get_openai_status(db: Session = Depends(get_db)):
+    return openai_settings_service.get_status(db)
+
+
+@router.put("/openai/api-key", response_model=OpenAIStatusRead)
+def save_openai_api_key(payload: OpenAIKeySaveRequest, db: Session = Depends(get_db)):
+    try:
+        return openai_settings_service.save_api_key(db, payload.api_key)
+    except OpenAIConfigurationError as exc:
+        raise _safe_openai_http_error(exc) from exc
+
+
+@router.delete("/openai/api-key", response_model=OpenAIStatusRead)
+def remove_openai_api_key(db: Session = Depends(get_db)):
+    try:
+        return openai_settings_service.remove_api_key(db)
+    except OpenAIConfigurationError as exc:
+        raise _safe_openai_http_error(exc) from exc
+
+
+@router.post("/openai/test", response_model=OpenAITestResult)
+def test_openai_api_key(db: Session = Depends(get_db)):
+    try:
+        return openai_settings_service.test_api_key(db)
+    except OpenAIConfigurationError as exc:
+        raise _safe_openai_http_error(exc) from exc
+
+
+def _safe_openai_http_error(exc: OpenAIConfigurationError) -> HTTPException:
+    status_code = 503 if exc.code == "OPENAI_SECURE_STORAGE_UNAVAILABLE" else 400
+    return HTTPException(status_code=status_code, detail={"error_code": exc.code, "message": str(exc)})

@@ -97,6 +97,22 @@ erDiagram
     text setting_value
     timestamp updated_at
   }
+
+  openai_settings {
+    uuid id PK
+    string provider UK
+    string credential_reference
+    boolean configured
+    string key_last_four
+    timestamp configured_at
+    timestamp last_replaced_at
+    timestamp last_tested_at
+    string test_status
+    string last_test_error_code
+    text last_test_error_message
+    timestamp created_at
+    timestamp updated_at
+  }
 ```
 
 Deletion is restrictive for research data. Records are soft-deleted. Fields and options that have values should be deactivated rather than deleted.
@@ -110,3 +126,5 @@ Descriptions are mandatory metadata on `field_groups`, `field_definitions`, and 
 Field groups are ordered by `display_order` and then display name. The initial groups are `patient_demographics`, `general`, `antibiotics_given`, `steroids_given`, and `type_of_deterioration`. A group can be permanently deleted only when no field definitions reference it; otherwise fields must be moved or the group deactivated.
 
 For managed PDFs, `records.pdf_path` refers only to the application-managed copy in the configured storage directory. It must not be treated as the original source path selected by the user. `app_settings` currently stores `pdf_storage_directory`.
+
+`openai_settings` stores only non-secret OpenAI API-key metadata. The complete API key is not stored in PostgreSQL; it is stored through Windows Credential Manager via Python `keyring` using service `JHRRecordManager.OpenAI` and account `openai_api_key`. Safe metadata includes configured status, credential reference, last four characters, timestamps, and sanitized test errors.

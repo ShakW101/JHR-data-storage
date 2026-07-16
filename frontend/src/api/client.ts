@@ -12,6 +12,8 @@ import type {
 import type {
   AuditLog,
   FieldValueInput,
+  OpenAIStatus,
+  OpenAITestResult,
   PdfStatus,
   PdfStorageSettings,
   PdfStorageTestResult,
@@ -106,6 +108,11 @@ export const api = {
     request<PdfStorageSettings>("/settings/pdf-storage", { method: "PUT", body: JSON.stringify({ pdf_storage_directory }) }),
   testPdfStorageSettings: (pdf_storage_directory: string) =>
     request<PdfStorageTestResult>("/settings/pdf-storage/test", { method: "POST", body: JSON.stringify({ pdf_storage_directory }) }),
+  openAIStatus: () => request<OpenAIStatus>("/settings/openai/status"),
+  saveOpenAIKey: (api_key: string) =>
+    request<OpenAIStatus>("/settings/openai/api-key", { method: "PUT", body: JSON.stringify({ api_key }) }),
+  removeOpenAIKey: () => request<OpenAIStatus>("/settings/openai/api-key", { method: "DELETE" }),
+  testOpenAIKey: () => request<OpenAITestResult>("/settings/openai/test", { method: "POST" }),
   audit: (id: string) => request<AuditLog[]>(`/records/${id}/audit`),
   exportCsvUrl: () => `${API_BASE_URL}/csv/export`,
 };

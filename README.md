@@ -36,7 +36,7 @@ Every field group, field definition, and category option now has a required `Des
 
 - Desktop: Tauri 2, Rust command for choosing the managed PDF storage folder
 - Frontend: React, TypeScript, Vite, Material UI, TanStack Query, TanStack Table-ready structure, React Hook Form, Zod-ready structure
-- Backend: Python 3.12 target, FastAPI, SQLAlchemy 2, Pydantic 2, Alembic, pandas
+- Backend: Python 3.12 target, FastAPI, SQLAlchemy 2, Pydantic 2, Alembic, pandas, keyring, OpenAI Python SDK
 - Database: PostgreSQL via Docker Compose
 - Tests: Pytest, Vitest, React Testing Library
 
@@ -121,6 +121,16 @@ pytest
 cd ..\frontend
 npm test
 ```
+
+## OpenAI API Key Configuration
+
+OpenAI API-key support is limited to secure configuration, replacement, removal, and an explicit authentication test. The application does not send PDFs, record data, metadata descriptions, or patient information to OpenAI in this stage.
+
+Use Settings > OpenAI API to save a key. The full key is stored in Windows Credential Manager using service `JHRRecordManager.OpenAI` and account `openai_api_key`. PostgreSQL stores only safe metadata such as configured status, credential reference, last four characters, timestamps, and sanitized test results.
+
+The Test connection action uses the backend to retrieve the key and call OpenAI's model-list endpoint to verify authentication. A successful test does not prove available balance, access to every model, or readiness for PDF extraction.
+
+See [OPENAI_CONFIGURATION.md](OPENAI_CONFIGURATION.md) for details.
 
 ## Adding Fields
 

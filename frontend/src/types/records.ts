@@ -64,3 +64,25 @@ export interface PdfStorageTestResult {
   can_write: boolean;
   message: string;
 }
+
+export interface OpenAIStatus {
+  configured: boolean;
+  masked_key?: string | null;
+  last_four?: string | null;
+  configured_at?: string | null;
+  last_replaced_at?: string | null;
+  last_tested_at?: string | null;
+  test_status: "not_configured" | "not_tested" | "success" | "failed" | "secure_storage_unavailable" | string;
+  last_test_error?: string | null;
+  last_test_error_code?: string | null;
+  secure_storage_available: boolean;
+  warning?: string | null;
+}
+
+export interface OpenAITestResult {
+  success: boolean;
+  tested_at: string;
+  error_code?: string | null;
+  message: string;
+  status: OpenAIStatus;
+}

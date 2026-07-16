@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class PdfStorageSettingsRead(BaseModel):
@@ -26,3 +26,37 @@ class PdfStorageTestResult(BaseModel):
     canonical_path: str | None = None
     can_write: bool = False
     message: str
+
+
+class OpenAIStatusRead(BaseModel):
+    configured: bool
+    masked_key: str | None = None
+    last_four: str | None = None
+    configured_at: datetime | None = None
+    last_replaced_at: datetime | None = None
+    last_tested_at: datetime | None = None
+    test_status: str
+    last_test_error: str | None = None
+    last_test_error_code: str | None = None
+    secure_storage_available: bool
+    warning: str | None = None
+
+
+class OpenAIKeySaveRequest(BaseModel):
+    api_key: str = Field(max_length=4096)
+
+    @field_validator("api_key")
+    @classmethod
+    def validate_api_key(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("An OpenAI API key is required.")
+        return trimmed
+
+
+class OpenAITestResult(BaseModel):
+    success: bool
+    tested_at: datetime
+    error_code: str | None = None
+    message: str
+    status: OpenAIStatusRead

@@ -322,11 +322,28 @@ def test_edit_activate_deactivate_option_and_audit(db: Session):
 
 
 def test_description_status_reports_placeholders_and_constraints(db: Session):
+    placeholder_field = metadata_service.create_field_definition_with_options(
+        db,
+        FieldDefinitionCreateWithOptions(
+            field=field_payload(db, "category"),
+            options=[
+                FieldOptionCreate(
+                    option_value="needs_review",
+                    display_label="Needs review",
+                    description="TODO: Clarify the research meaning of this category option.",
+                    is_active=True,
+                )
+            ],
+        ),
+    )
     status = metadata_service.description_status(db)
     assert status["missing_group_descriptions"] == []
     assert status["missing_field_descriptions"] == []
     assert status["missing_option_descriptions"] == []
-    assert any(item["entity_key"] == "tod_tachycardia:yo" for item in status["placeholder_descriptions"])
+    assert any(
+        item["entity_key"] == f"{placeholder_field.field_key}:needs_review"
+        for item in status["placeholder_descriptions"]
+    )
     assert status["is_complete"] is False
 
     constraints = {row[0] for row in db.execute(text("select conname from pg_constraint")).all()}

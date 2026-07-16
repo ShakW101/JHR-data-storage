@@ -1,8 +1,24 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, Button, LinearProgress, Stack, TextField, Typography } from "@mui/material";
+import {
+  Alert,
+  Button,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  IconButton,
+  InputAdornment,
+  LinearProgress,
+  Stack,
+  TextField,
+  Typography,
+} from "@mui/material";
 import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import DeleteForeverIcon from "@mui/icons-material/DeleteForever";
 import SaveIcon from "@mui/icons-material/Save";
+import VisibilityIcon from "@mui/icons-material/Visibility";
+import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 
 import { api } from "../api/client";
 import { choosePdfStorageDirectory, isTauriRuntime } from "../tauri/storage";
@@ -10,7 +26,13 @@ import { choosePdfStorageDirectory, isTauriRuntime } from "../tauri/storage";
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const storageQuery = useQuery({ queryKey: ["settings", "pdf-storage"], queryFn: api.pdfStorageSettings });
+  const openAIQuery = useQuery({ queryKey: ["settings", "openai"], queryFn: api.openAIStatus });
   const [directory, setDirectory] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [replaceMode, setReplaceMode] = useState(false);
+  const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
+  const [removeConfirm, setRemoveConfirm] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const canChooseFolder = isTauriRuntime();
@@ -44,6 +66,51 @@ export function SettingsPage() {
       setError(errorMessage(err));
     },
   });
+  const saveOpenAI = useMutation({
+    mutationFn: (key: string) => api.saveOpenAIKey(key),
+    onSuccess: (status) => {
+      setMessage(status.last_replaced_at ? "OpenAI API key replaced successfully." : "OpenAI API key saved securely.");
+      setError(null);
+      setApiKey("");
+      setShowApiKey(false);
+      setReplaceMode(false);
+      queryClient.invalidateQueries({ queryKey: ["settings", "openai"] });
+    },
+    onError: (err) => {
+      setMessage(null);
+      setApiKey("");
+      setError(errorMessage(err, "OpenAI API key could not be saved."));
+    },
+  });
+  const testOpenAI = useMutation({
+    mutationFn: () => api.testOpenAIKey(),
+    onSuccess: (result) => {
+      setMessage(result.success ? "The OpenAI API key was authenticated successfully." : null);
+      setError(result.success ? null : result.message);
+      queryClient.invalidateQueries({ queryKey: ["settings", "openai"] });
+    },
+    onError: (err) => {
+      setMessage(null);
+      setError(errorMessage(err, "OpenAI API key test failed."));
+      queryClient.invalidateQueries({ queryKey: ["settings", "openai"] });
+    },
+  });
+  const removeOpenAI = useMutation({
+    mutationFn: () => api.removeOpenAIKey(),
+    onSuccess: () => {
+      setMessage("OpenAI API key removed.");
+      setError(null);
+      setApiKey("");
+      setReplaceMode(false);
+      setRemoveDialogOpen(false);
+      setRemoveConfirm("");
+      queryClient.invalidateQueries({ queryKey: ["settings", "openai"] });
+    },
+    onError: (err) => {
+      setMessage(null);
+      setError(errorMessage(err, "OpenAI API key could not be removed."));
+    },
+  });
 
   async function chooseFolder() {
     const selected = await choosePdfStorageDirectory();
@@ -56,8 +123,9 @@ export function SettingsPage() {
       <Alert severity="info">
         Development workflow: PostgreSQL runs locally or through Docker, FastAPI runs separately, and Tauri hosts the React UI.
       </Alert>
-      {storageQuery.isLoading && <LinearProgress />}
+      {(storageQuery.isLoading || openAIQuery.isLoading) && <LinearProgress />}
       {storageQuery.error && <Alert severity="error">PDF storage settings could not be loaded.</Alert>}
+      {openAIQuery.error && <Alert severity="error">OpenAI API settings could not be loaded.</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
       {storageQuery.data && (
@@ -87,13 +155,106 @@ export function SettingsPage() {
           </Stack>
         </Stack>
       )}
+      {openAIQuery.data && (
+        <Stack spacing={2}>
+          <Typography variant="h6">OpenAI API</Typography>
+          <Alert severity="info">
+            No PDF or record data is sent to OpenAI during API-key configuration or connection testing.
+          </Alert>
+          {!openAIQuery.data.secure_storage_available && (
+            <Alert severity="warning">Secure credential storage is unavailable on this system.</Alert>
+          )}
+          {openAIQuery.data.warning && <Alert severity="warning">{openAIQuery.data.warning}</Alert>}
+          <Typography>Status: {openAIQuery.data.configured ? "Configured" : "Not configured"}</Typography>
+          {openAIQuery.data.configured && (
+            <>
+              <Typography>Key: {openAIQuery.data.masked_key}</Typography>
+              <Typography>Last tested: {openAIQuery.data.last_tested_at ? new Date(openAIQuery.data.last_tested_at).toLocaleString() : "Not tested"}</Typography>
+              <Typography>Test status: {testStatusLabel(openAIQuery.data.test_status)}</Typography>
+              {openAIQuery.data.last_test_error && <Alert severity="warning">{openAIQuery.data.last_test_error}</Alert>}
+            </>
+          )}
+          {(!openAIQuery.data.configured || replaceMode) && (
+            <TextField
+              label={openAIQuery.data.configured ? "Replacement API key" : "API key"}
+              type={showApiKey ? "text" : "password"}
+              value={apiKey}
+              autoComplete="new-password"
+              inputProps={{ autoComplete: "new-password", maxLength: 4096 }}
+              helperText="The key is stored securely on this computer and is used only by the backend when communicating with OpenAI."
+              onChange={(event) => setApiKey(event.target.value)}
+              fullWidth
+              InputProps={{
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton aria-label={showApiKey ? "Hide API key" : "Show API key"} onClick={() => setShowApiKey((current) => !current)} edge="end">
+                      {showApiKey ? <VisibilityOffIcon /> : <VisibilityIcon />}
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              }}
+            />
+          )}
+          <Stack direction="row" spacing={1} flexWrap="wrap">
+            {openAIQuery.data.configured && !replaceMode && (
+              <Button onClick={() => setReplaceMode(true)}>Replace API key</Button>
+            )}
+            {(!openAIQuery.data.configured || replaceMode) && (
+              <Button
+                variant="contained"
+                startIcon={<SaveIcon />}
+                disabled={!openAIQuery.data.secure_storage_available || !apiKey.trim() || saveOpenAI.isPending}
+                onClick={() => saveOpenAI.mutate(apiKey)}
+              >
+                {openAIQuery.data.configured ? "Save replacement key" : "Save API key"}
+              </Button>
+            )}
+            {replaceMode && <Button onClick={() => { setReplaceMode(false); setApiKey(""); setShowApiKey(false); }}>Cancel replacement</Button>}
+            <Button
+              disabled={!openAIQuery.data.configured || testOpenAI.isPending}
+              onClick={() => testOpenAI.mutate()}
+            >
+              Test connection
+            </Button>
+            {openAIQuery.data.configured && (
+              <Button color="error" startIcon={<DeleteForeverIcon />} onClick={() => setRemoveDialogOpen(true)}>
+                Remove API key
+              </Button>
+            )}
+          </Stack>
+        </Stack>
+      )}
+      <Dialog open={removeDialogOpen} onClose={() => setRemoveDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Remove OpenAI API key</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Alert severity="warning">AI-assisted features will remain unavailable until another key is configured.</Alert>
+            <Typography>Type REMOVE to remove the configured OpenAI API key.</Typography>
+            <TextField label="Confirmation text" value={removeConfirm} onChange={(event) => setRemoveConfirm(event.target.value)} />
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRemoveDialogOpen(false)}>Cancel</Button>
+          <Button color="error" variant="contained" disabled={removeConfirm !== "REMOVE" || removeOpenAI.isPending} onClick={() => removeOpenAI.mutate()}>
+            Remove API key
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 }
 
-function errorMessage(error: unknown) {
+function testStatusLabel(status: string) {
+  if (status === "success") return "Successful";
+  if (status === "failed") return "Failed";
+  if (status === "not_tested") return "Not tested";
+  if (status === "secure_storage_unavailable") return "Secure storage unavailable";
+  return "Not configured";
+}
+
+function errorMessage(error: unknown, fallback = "PDF storage settings could not be saved.") {
   const detail = (error as { detail?: unknown })?.detail;
   if (detail && typeof detail === "object" && "message" in detail) return String((detail as { message: unknown }).message);
   if (typeof detail === "string") return detail;
-  return "PDF storage settings could not be saved.";
+  return fallback;
 }

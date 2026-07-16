@@ -35,6 +35,14 @@ Tauri may provide native help for choosing the managed PDF storage folder in Set
 
 FastAPI never accepts an arbitrary source or destination path from the record PDF interface.
 
+## OpenAI Configuration Boundary
+
+The frontend never calls OpenAI directly and never stores a saved API key. Settings sends a newly entered key once to FastAPI over the local backend API; FastAPI stores the secret in Windows Credential Manager through Python `keyring` using service `JHRRecordManager.OpenAI` and account `openai_api_key`.
+
+PostgreSQL stores only safe metadata in `openai_settings`: configured status, credential reference, last four characters, timestamps, and sanitized test results. Backend integration code under `app.integrations.openai` is the only layer that can retrieve the full key.
+
+The current OpenAI test path performs only an explicit user-triggered authentication check through the OpenAI model-list endpoint. It sends no PDFs, record values, metadata descriptions, prompts, or patient information. Future AI extraction should reuse the backend client factory rather than constructing clients in route handlers.
+
 ## Metadata Deletion Rules
 
 Category options are deleted only when usage is zero in `record_values.single_option_id`. The backend checks usage in the delete transaction, and restrictive foreign keys protect against races.
