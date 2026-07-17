@@ -9,8 +9,17 @@ from sqlalchemy.orm import Session, selectinload
 from app.models.audit import RecordChangeLog
 from app.models.metadata import FieldDefinition
 from app.models.records import Record, RecordValue
-from app.schemas.records import FieldValueInput, RecordCreate, RecordListItem, RecordListResponse, RecordUpdate
+from app.schemas.records import (
+    DeletedRecordListItem,
+    DeletedRecordListResponse,
+    FieldValueInput,
+    RecordCreate,
+    RecordListItem,
+    RecordListResponse,
+    RecordUpdate,
+)
 from app.services.audit_service import write_record_log
+from app.services.deleted_record_service import deleted_record_retention_service
 from app.services.pdf_storage_service import get_storage_directory, pdf_status
 from app.utils.numbers import format_decimal
 from app.validation.engine import MetadataValidator, NormalizedValue
@@ -103,6 +112,98 @@ def list_records(
         page=page,
         page_size=page_size,
     )
+
+
+def list_deleted_records(
+    db: Session,
+    *,
+    page: int = 1,
+    page_size: int = 20,
+    search: str | None = None,
+    sort: str = "deleted_at",
+    direction: str = "desc",
+) -> DeletedRecordListResponse:
+    deleted_record_retention_service.purge_expired_records(db)
+    stmt: Select[tuple[Record]] = select(Record).options(selectinload(Record.values)).where(Record.is_deleted.is_(True))
+    count_stmt = select(func.count()).select_from(Record).where(Record.is_deleted.is_(True))
+    if search:
+        term = f"%{search.strip()}%"
+        stmt = stmt.where(or_(Record.record_identifier.ilike(term), Record.pdf_original_filename.ilike(term)))
+        count_stmt = count_stmt.where(or_(Record.record_identifier.ilike(term), Record.pdf_original_filename.ilike(term)))
+
+    order_column = {
+        "record_identifier": Record.record_identifier,
+        "deleted_at": Record.deleted_at,
+        "expires_at": Record.deleted_at,
+    }.get(sort, Record.deleted_at)
+    order_expr = order_column.asc() if direction == "asc" else order_column.desc()
+    total = db.scalar(count_stmt) or 0
+    records = list(
+        db.scalars(
+            stmt.order_by(order_expr, Record.record_identifier).offset((page - 1) * page_size).limit(page_size)
+        ).all()
+    )
+    fields = load_fields_by_id(db)
+    summary_fields = _summary_fields(fields)
+    try:
+        storage_root = get_storage_directory(db).path
+    except Exception:
+        storage_root = None
+    return DeletedRecordListResponse(
+        items=[
+            deleted_record_payload(record, fields, summary_fields, storage_root=storage_root)
+            for record in records
+            if record.deleted_at is not None
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+def deleted_record_payload(
+    record: Record,
+    fields: dict[UUID, FieldDefinition],
+    summary_fields: list[FieldDefinition],
+    *,
+    storage_root: Path | None = None,
+) -> DeletedRecordListItem:
+    if record.deleted_at is None:
+        raise ValueError("Deleted record is missing its deletion timestamp.")
+    value_payload = record_payload(record, fields, storage_root=storage_root)
+    expiry = deleted_record_retention_service.get_expiry_status(record.deleted_at)
+    return DeletedRecordListItem(
+        id=record.id,
+        record_identifier=record.record_identifier,
+        pdf_status=value_payload.pdf_status,
+        deleted_at=record.deleted_at,
+        expires_at=expiry.expires_at,
+        days_remaining=expiry.days_remaining,
+        is_expired=expiry.is_expired,
+        summary_values={
+            field.field_key: value_payload.values.get(field.field_key)
+            for field in summary_fields
+            if field.field_key in value_payload.values
+        },
+    )
+
+
+def _summary_fields(fields: dict[UUID, FieldDefinition]) -> list[FieldDefinition]:
+    return sorted(
+        [field for field in fields.values() if field.is_active and field.show_in_table],
+        key=lambda item: (
+            item.field_group.display_order if item.field_group else 999999,
+            item.display_order,
+            item.display_name,
+        ),
+    )[:3]
+
+
+def get_deleted_record(db: Session, record_id: UUID) -> Record:
+    record = get_record(db, record_id)
+    if not record.is_deleted:
+        raise ValueError("Record is not deleted")
+    return record
 
 
 def get_record(db: Session, record_id: UUID) -> Record:

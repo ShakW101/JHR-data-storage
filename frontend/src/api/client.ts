@@ -12,6 +12,8 @@ import type {
 import type {
   AuditLog,
   AIPromptCustomInstructions,
+  BulkPermanentDeletionResult,
+  DeletedRecordListResponse,
   GeneratedExtractionPrompt,
   FieldValueInput,
   OpenAIStatus,
@@ -19,6 +21,7 @@ import type {
   PdfStatus,
   PdfStorageSettings,
   PdfStorageTestResult,
+  PermanentDeletionResult,
   RecordExtractionResult,
   RecordDetail,
   RecordListResponse,
@@ -81,15 +84,25 @@ export const api = {
     if (entityId) query.set("entity_id", entityId);
     return request<MetadataAudit[]>(`/metadata/audit?${query}`);
   },
-  records: (params: { page: number; pageSize: number; search?: string; includeDeleted?: boolean }) => {
+  records: (params: { page: number; pageSize: number; search?: string }) => {
     const query = new URLSearchParams({
       page: String(params.page),
       page_size: String(params.pageSize),
-      include_deleted: String(params.includeDeleted ?? false),
     });
     if (params.search) query.set("search", params.search);
     return request<RecordListResponse>(`/records?${query}`);
   },
+  deletedRecords: (params: { page: number; pageSize: number; search?: string; sort?: string; direction?: "asc" | "desc" }) => {
+    const query = new URLSearchParams({
+      page: String(params.page),
+      page_size: String(params.pageSize),
+      sort: params.sort ?? "deleted_at",
+      direction: params.direction ?? "desc",
+    });
+    if (params.search) query.set("search", params.search);
+    return request<DeletedRecordListResponse>(`/records/deleted?${query}`);
+  },
+  deletedRecord: (id: string) => request<RecordDetail>(`/records/deleted/${id}`),
   record: (id: string) => request<RecordDetail>(`/records/${id}`),
   createRecord: (
     values: FieldValueInput[],
@@ -113,6 +126,10 @@ export const api = {
     request<RecordDetail>(`/records/${id}`, { method: "PATCH", body: JSON.stringify({ values, version }) }),
   softDeleteRecord: (id: string) => request<RecordDetail>(`/records/${id}/soft-delete`, { method: "POST" }),
   restoreRecord: (id: string) => request<RecordDetail>(`/records/${id}/restore`, { method: "POST" }),
+  permanentlyDeleteRecord: (id: string) =>
+    request<PermanentDeletionResult>(`/records/${id}/permanent`, { method: "DELETE" }),
+  permanentlyDeleteAllDeletedRecords: () =>
+    request<BulkPermanentDeletionResult>("/records/deleted", { method: "DELETE" }),
   storePdf: (id: string, file: File) => {
     const body = new FormData();
     body.append("file", file);

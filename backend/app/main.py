@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import ai, import_export, metadata, records, settings as settings_api
 from app.core.config import get_settings
+from app.services.deleted_record_service import purge_expired_records_on_startup, start_deleted_record_retention_worker
 
 
 def create_app() -> FastAPI:
@@ -20,6 +21,12 @@ def create_app() -> FastAPI:
     app.include_router(import_export.router)
     app.include_router(settings_api.router)
     app.include_router(ai.router)
+
+    @app.on_event("startup")
+    def cleanup_expired_deleted_records() -> None:
+        purge_expired_records_on_startup()
+        start_deleted_record_retention_worker()
+
     return app
 
 

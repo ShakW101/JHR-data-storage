@@ -7,12 +7,16 @@ from sqlalchemy.orm import Session
 from app.database.session import get_db
 from app.schemas.records import (
     AuditLogRead,
+    BulkPermanentDeletionResult,
+    DeletedRecordListResponse,
     PdfStatusRead,
+    PermanentDeletionResult,
     RecordCreate,
     RecordDetail,
     RecordListResponse,
     RecordUpdate,
 )
+from app.services.deleted_record_service import PermanentRecordDeletionError, permanent_record_deletion_service
 from app.services import pdf_storage_service
 from app.services import record_service
 from app.validation.engine import ValidationFailure
@@ -44,6 +48,39 @@ def create(payload: RecordCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.get("/deleted", response_model=DeletedRecordListResponse)
+def deleted_records(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    search: str | None = None,
+    sort: str = Query("deleted_at", pattern="^(record_identifier|deleted_at|expires_at)$"),
+    direction: str = Query("desc", pattern="^(asc|desc)$"),
+    db: Session = Depends(get_db),
+):
+    return record_service.list_deleted_records(
+        db,
+        page=page,
+        page_size=page_size,
+        search=search,
+        sort=sort,
+        direction=direction,
+    )
+
+
+@router.delete("/deleted", response_model=BulkPermanentDeletionResult)
+def permanently_delete_all_deleted_records(db: Session = Depends(get_db)):
+    return permanent_record_deletion_service.delete_all_deleted(db)
+
+
+@router.get("/deleted/{record_id}", response_model=RecordDetail)
+def deleted_detail(record_id: UUID, db: Session = Depends(get_db)):
+    try:
+        record_service.get_deleted_record(db, record_id)
+        return _detail(db, record_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail={"error_code": "deleted_record_not_found", "message": str(exc)}) from exc
+
+
 @router.get("/{record_id}", response_model=RecordDetail)
 def detail(record_id: UUID, db: Session = Depends(get_db)):
     return _detail(db, record_id)
@@ -73,6 +110,15 @@ def soft_delete(record_id: UUID, db: Session = Depends(get_db)):
 def restore(record_id: UUID, db: Session = Depends(get_db)):
     record_service.restore_record(db, record_id)
     return _detail(db, record_id)
+
+
+@router.delete("/{record_id}/permanent", response_model=PermanentDeletionResult)
+def permanently_delete_record(record_id: UUID, db: Session = Depends(get_db)):
+    try:
+        return permanent_record_deletion_service.delete_one(db, record_id)
+    except PermanentRecordDeletionError as exc:
+        status_code = 404 if exc.code == "record_not_found" else 409
+        raise HTTPException(status_code=status_code, detail={"error_code": exc.code, "message": str(exc)}) from exc
 
 
 @router.post("/{record_id}/pdf", response_model=PdfStatusRead)

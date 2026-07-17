@@ -5,12 +5,10 @@ import {
   Alert,
   Box,
   Button,
-  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  FormControlLabel,
   IconButton,
   LinearProgress,
   Stack,
@@ -25,14 +23,15 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
+import DeleteForeverIcon from "@mui/icons-material/DeleteForever";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditIcon from "@mui/icons-material/Edit";
-import RestoreIcon from "@mui/icons-material/Restore";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import DownloadIcon from "@mui/icons-material/Download";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 
 import { api } from "../api/client";
+import { DeletedRecordsDialog } from "../components/DeletedRecordsDialog";
 import { RecordDeleteConfirmDialog } from "../components/RecordDeleteConfirmDialog";
 import { useFields } from "../api/queries";
 import { formatValue } from "../dynamic-fields/valueFormatting";
@@ -45,13 +44,13 @@ export function RecordsPage() {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [search, setSearch] = useState("");
-  const [includeDeleted, setIncludeDeleted] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
   const [promptPreview, setPromptPreview] = useState<GeneratedExtractionPrompt | null>(null);
   const [promptDialogOpen, setPromptDialogOpen] = useState(false);
   const [pendingDeleteRecord, setPendingDeleteRecord] = useState<RecordListItem | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletedDialogOpen, setDeletedDialogOpen] = useState(false);
   const fieldsQuery = useFields(true);
 
   useEffect(() => {
@@ -62,12 +61,8 @@ export function RecordsPage() {
   }, [location.pathname, location.search, location.state, navigate]);
 
   const recordsQuery = useQuery({
-    queryKey: ["records", page, pageSize, search, includeDeleted],
-    queryFn: () => api.records({ page: page + 1, pageSize, search, includeDeleted }),
-  });
-  const restoreMutation = useMutation({
-    mutationFn: api.restoreRecord,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["records"] }),
+    queryKey: ["records", page, pageSize, search],
+    queryFn: () => api.records({ page: page + 1, pageSize, search }),
   });
   const deleteMutation = useMutation({
     mutationFn: (record: RecordListItem) => api.softDeleteRecord(record.id),
@@ -127,6 +122,9 @@ export function RecordsPage() {
         <Button component={RouterLink} to="/records/new" variant="contained" startIcon={<AddIcon />}>
           Create Record
         </Button>
+        <Button startIcon={<DeleteForeverIcon />} onClick={() => setDeletedDialogOpen(true)}>
+          Deleted Records
+        </Button>
         <Button href={api.exportCsvUrl()} startIcon={<DownloadIcon />}>
           Export CSV
         </Button>
@@ -147,10 +145,6 @@ export function RecordsPage() {
       </Stack>
       <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
         <TextField label="Search" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ maxWidth: 420 }} fullWidth />
-        <FormControlLabel
-          control={<Checkbox checked={includeDeleted} onChange={(event) => setIncludeDeleted(event.target.checked)} />}
-          label="Show deleted"
-        />
       </Stack>
       {(recordsQuery.isLoading || fieldsQuery.isLoading) && <LinearProgress />}
       {recordsQuery.error && <Alert severity="error">Records could not be loaded.</Alert>}
@@ -170,7 +164,7 @@ export function RecordsPage() {
           </TableHead>
           <TableBody>
             {recordsQuery.data?.items.map((record) => (
-              <TableRow key={record.id} sx={{ opacity: record.is_deleted ? 0.58 : 1 }}>
+              <TableRow key={record.id}>
                 <TableCell>{record.record_identifier}</TableCell>
                 <TableCell>{record.pdf_status.status === "available" ? "Available" : record.pdf_status.status === "missing" ? "Missing" : ""}</TableCell>
                 {tableFields.map((field) => (
@@ -187,25 +181,17 @@ export function RecordsPage() {
                       <EditIcon />
                     </IconButton>
                   </Tooltip>
-                  {record.is_deleted ? (
-                    <Tooltip title="Restore">
-                      <IconButton aria-label={`Restore record ${record.record_identifier}`} onClick={() => restoreMutation.mutate(record.id)}>
-                        <RestoreIcon />
-                      </IconButton>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip title="Delete">
-                      <IconButton
-                        aria-label={`Delete record ${record.record_identifier}`}
-                        onClick={() => {
-                          setDeleteError(null);
-                          setPendingDeleteRecord(record);
-                        }}
-                      >
-                        <DeleteOutlineIcon />
-                      </IconButton>
-                    </Tooltip>
-                  )}
+                  <Tooltip title="Delete">
+                    <IconButton
+                      aria-label={`Delete record ${record.record_identifier}`}
+                      onClick={() => {
+                        setDeleteError(null);
+                        setPendingDeleteRecord(record);
+                      }}
+                    >
+                      <DeleteOutlineIcon />
+                    </IconButton>
+                  </Tooltip>
                 </TableCell>
               </TableRow>
             ))}
@@ -247,6 +233,14 @@ export function RecordsPage() {
         onConfirm={() => {
           if (!pendingDeleteRecord || deleteMutation.isPending) return;
           deleteMutation.mutate(pendingDeleteRecord);
+        }}
+      />
+      <DeletedRecordsDialog
+        open={deletedDialogOpen}
+        onClose={() => setDeletedDialogOpen(false)}
+        onChanged={(text) => {
+          setMessage(text);
+          queryClient.invalidateQueries({ queryKey: ["records"] });
         }}
       />
     </Stack>

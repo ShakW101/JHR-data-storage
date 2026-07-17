@@ -10,8 +10,14 @@ vi.mock("../api/client", () => ({
   api: {
     fields: vi.fn(),
     records: vi.fn(),
+    deletedRecords: vi.fn(),
+    deletedRecord: vi.fn(),
     restoreRecord: vi.fn(),
     softDeleteRecord: vi.fn(),
+    permanentlyDeleteRecord: vi.fn(),
+    permanentlyDeleteAllDeletedRecords: vi.fn(),
+    openPdfSystem: vi.fn(),
+    openPdfContentUrl: vi.fn(() => "http://127.0.0.1:8000/records/record-42/pdf/content"),
     exportCsvUrl: vi.fn(() => "http://127.0.0.1:8000/csv/export"),
     extractionPrompt: vi.fn(),
   },
@@ -60,15 +66,47 @@ const records = [
   },
 ];
 
+const deletedRecord = {
+  id: "deleted-42",
+  record_identifier: "JHR-0042",
+  pdf_status: { ...pdfStatus, status: "available" as const, managed_filename: "JHR-0042.pdf", exists: true },
+  deleted_at: "2026-07-01T10:00:00Z",
+  expires_at: "2026-07-31T10:00:00Z",
+  days_remaining: 14,
+  is_expired: false,
+  summary_values: { age: "30" },
+};
+
+const deletedDetail = {
+  ...records[0],
+  id: "deleted-42",
+  record_identifier: "JHR-0042",
+  pdf_status: deletedRecord.pdf_status,
+  is_deleted: true,
+  deleted_at: "2026-07-01T10:00:00Z",
+  version: 2,
+  values: { age: "30" },
+};
+
 beforeEach(() => {
   vi.mocked(api.fields).mockReset();
   vi.mocked(api.records).mockReset();
+  vi.mocked(api.deletedRecords).mockReset();
+  vi.mocked(api.deletedRecord).mockReset();
+  vi.mocked(api.restoreRecord).mockReset();
   vi.mocked(api.extractionPrompt).mockReset();
   vi.mocked(api.softDeleteRecord).mockReset();
+  vi.mocked(api.permanentlyDeleteRecord).mockReset();
+  vi.mocked(api.permanentlyDeleteAllDeletedRecords).mockReset();
   vi.mocked(api.fields).mockResolvedValue([]);
   vi.mocked(api.records).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 25 });
+  vi.mocked(api.deletedRecords).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 10 });
+  vi.mocked(api.deletedRecord).mockResolvedValue(deletedDetail);
+  vi.mocked(api.restoreRecord).mockResolvedValue({ ...deletedDetail, is_deleted: false, deleted_at: null, version: 3 });
   vi.mocked(api.extractionPrompt).mockResolvedValue(generatedPrompt);
   vi.mocked(api.softDeleteRecord).mockResolvedValue({ ...records[0], is_deleted: true, deleted_at: "2026-07-16T11:00:00Z", version: 2 });
+  vi.mocked(api.permanentlyDeleteRecord).mockResolvedValue({ record_identifier: "JHR-0042", deleted: true, pdf_deleted: true });
+  vi.mocked(api.permanentlyDeleteAllDeletedRecords).mockResolvedValue({ requested_count: 1, deleted_count: 1, failed_count: 0, failures: [] });
   Object.assign(navigator, {
     clipboard: {
       writeText: vi.fn().mockResolvedValue(undefined),
@@ -88,6 +126,115 @@ function renderRecords() {
     </MemoryRouter>,
   );
 }
+
+describe("RecordsPage Deleted Records workflow", () => {
+  it("removes Show Deleted and opens a dedicated empty-state dialog", async () => {
+    renderRecords();
+
+    expect(await screen.findByRole("button", { name: "Deleted Records" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Show deleted")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Deleted Records" }));
+
+    expect(await screen.findByRole("dialog", { name: "Deleted Records" })).toBeInTheDocument();
+    expect(await screen.findByText("No deleted records")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete All" })).toBeDisabled();
+    expect(api.deletedRecords).toHaveBeenCalledWith({
+      page: 1,
+      pageSize: 10,
+      search: "",
+      sort: "deleted_at",
+      direction: "desc",
+    });
+  });
+
+  it("loads deleted records separately and opens read-only details inside the dialog", async () => {
+    vi.mocked(api.deletedRecords).mockResolvedValue({ items: [deletedRecord], total: 1, page: 1, page_size: 10 });
+    vi.mocked(api.fields).mockResolvedValue([
+      {
+        id: "field-age",
+        field_key: "age",
+        display_name: "Age",
+        description: "Age description.",
+        field_type_id: "type-number",
+        field_type: {
+          id: "type-number",
+          type_key: "number",
+          display_name: "Number",
+          storage_kind: "number",
+          supports_options: false,
+          supports_min_max: true,
+          supports_decimal_places: true,
+          supports_multiple_values: false,
+          is_active: true,
+        },
+        field_group_id: "group-demo",
+        field_group: { id: "group-demo", group_key: "patient_demographics", display_name: "Patient Demographics", description: "Demographics.", display_order: 10, is_active: true, field_count: 1 },
+        is_required: false,
+        allow_null: true,
+        is_active: true,
+        display_order: 1,
+        is_unique: false,
+        show_in_table: true,
+        is_searchable: true,
+        is_filterable: true,
+        options: [],
+      },
+    ]);
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Deleted Records" }));
+    expect(await screen.findByText("JHR-0042")).toBeInTheDocument();
+    expect(screen.getByText("14 days remaining")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "View deleted record JHR-0042" }));
+
+    await waitFor(() => expect(screen.getAllByText("Deleted Record: JHR-0042").length).toBeGreaterThan(0));
+    expect(screen.getByText("Restore this record before editing it.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Replace PDF/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Remove PDF/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Extract Data with AI/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open PDF" })).toBeInTheDocument();
+    expect(screen.getByText("Patient Demographics")).toBeInTheDocument();
+    expect(screen.getAllByText("Age").length).toBeGreaterThan(0);
+    expect(screen.getByText("30")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to Deleted Records" }));
+    expect(await screen.findByRole("table", { name: "Deleted records" })).toBeInTheDocument();
+  });
+
+  it("restores a deleted record from the dialog", async () => {
+    vi.mocked(api.deletedRecords).mockResolvedValue({ items: [deletedRecord], total: 1, page: 1, page_size: 10 });
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Deleted Records" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore record JHR-0042" }));
+
+    await waitFor(() => expect(api.restoreRecord).toHaveBeenCalledWith("deleted-42"));
+    expect(await screen.findByText("Record JHR-0042 restored.")).toBeInTheDocument();
+  });
+
+  it("requires confirmation before permanent deletion and Delete All", async () => {
+    vi.mocked(api.deletedRecords).mockResolvedValue({ items: [deletedRecord], total: 1, page: 1, page_size: 10 });
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Deleted Records" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Permanently delete record JHR-0042" }));
+    expect(screen.getByRole("dialog", { name: "Permanently delete record?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Permanently delete record?" })).not.toBeInTheDocument());
+    expect(api.permanentlyDeleteRecord).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Permanently delete record JHR-0042" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete Permanently" }));
+    await waitFor(() => expect(api.permanentlyDeleteRecord).toHaveBeenCalledWith("deleted-42"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Permanently delete record?" })).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete All" }));
+    expect(screen.getByText(/all 1 deleted records/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete All Permanently" }));
+    await waitFor(() => expect(api.permanentlyDeleteAllDeletedRecords).toHaveBeenCalled());
+  });
+});
 
 describe("RecordsPage record deletion confirmation", () => {
   beforeEach(() => {

@@ -5,6 +5,7 @@ import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/mate
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import HistoryIcon from "@mui/icons-material/History";
+import PictureAsPdfIcon from "@mui/icons-material/PictureAsPdf";
 
 import { api } from "../api/client";
 import { useFields } from "../api/queries";
@@ -73,9 +74,11 @@ export function RecordDetailPage() {
             <Typography variant="h5" sx={{ flexGrow: 1 }}>
               {record.record_identifier}
             </Typography>
-            <Button component={RouterLink} to={`/records/${record.id}/edit`} startIcon={<EditIcon />}>
-              Edit
-            </Button>
+            {!record.is_deleted && (
+              <Button component={RouterLink} to={`/records/${record.id}/edit`} startIcon={<EditIcon />}>
+                Edit
+              </Button>
+            )}
             <Button component={RouterLink} to={`/records/${record.id}/audit`} startIcon={<HistoryIcon />}>
               Audit
             </Button>
@@ -92,13 +95,26 @@ export function RecordDetailPage() {
               </Button>
             )}
           </Stack>
-          <PdfControls
-            recordIdentifier={record.record_identifier}
-            status={record.pdf_status}
-            onStore={(file) => updatePdf.mutateAsync(file).then(() => undefined)}
-            onRemove={() => clearPdf.mutateAsync().then(() => undefined)}
-            onOpen={openPdf}
-          />
+          {record.is_deleted ? (
+            <Stack spacing={1}>
+              <Alert severity="warning">Restore this record before editing it or changing its PDF.</Alert>
+              {record.pdf_status.managed_filename ? (
+                <Button variant="outlined" startIcon={<PictureAsPdfIcon />} disabled={!record.pdf_status.exists} onClick={openPdf}>
+                  Open PDF
+                </Button>
+              ) : (
+                <Typography variant="body2">No PDF attached</Typography>
+              )}
+            </Stack>
+          ) : (
+            <PdfControls
+              recordIdentifier={record.record_identifier}
+              status={record.pdf_status}
+              onStore={(file) => updatePdf.mutateAsync(file).then(() => undefined)}
+              onRemove={() => clearPdf.mutateAsync().then(() => undefined)}
+              onOpen={openPdf}
+            />
+          )}
           {pdfWarning && <Alert severity="warning">{pdfWarning}</Alert>}
           {groupedFields.map((group) => (
             <Stack key={group.key} spacing={1}>

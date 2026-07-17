@@ -25,6 +25,38 @@ export interface RecordListResponse {
   page_size: number;
 }
 
+export interface DeletedRecordListItem {
+  id: string;
+  record_identifier: string;
+  pdf_status: PdfStatus;
+  deleted_at: string;
+  expires_at: string;
+  days_remaining: number;
+  is_expired: boolean;
+  summary_values: Record<string, unknown>;
+}
+
+export interface DeletedRecordListResponse {
+  items: DeletedRecordListItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface PermanentDeletionResult {
+  record_identifier: string;
+  deleted: boolean;
+  pdf_deleted?: boolean;
+  warning?: string | null;
+}
+
+export interface BulkPermanentDeletionResult {
+  requested_count: number;
+  deleted_count: number;
+  failed_count: number;
+  failures: Array<{ record_id?: string; error_code: string; message: string }>;
+}
+
 export interface AuditLog {
   id: string;
   record_id: string;

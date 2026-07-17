@@ -59,6 +59,38 @@ class RecordDetail(RecordListItem):
     version: int
 
 
+class DeletedRecordListItem(BaseModel):
+    id: UUID
+    record_identifier: str
+    pdf_status: PdfStatusRead
+    deleted_at: datetime
+    expires_at: datetime
+    days_remaining: int
+    is_expired: bool
+    summary_values: dict[str, Any]
+
+
+class DeletedRecordListResponse(BaseModel):
+    items: list[DeletedRecordListItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class PermanentDeletionResult(BaseModel):
+    record_identifier: str
+    deleted: bool = True
+    pdf_deleted: bool = False
+    warning: str | None = None
+
+
+class BulkPermanentDeletionResult(BaseModel):
+    requested_count: int
+    deleted_count: int
+    failed_count: int
+    failures: list[dict[str, str]] = Field(default_factory=list)
+
+
 class AuditLogRead(OrmModel):
     id: UUID
     record_id: UUID

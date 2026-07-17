@@ -156,6 +156,16 @@ Blank or whitespace-only instructions disable the feature and omit the entire cu
 
 See [AI_CUSTOM_EXTRACTION_INSTRUCTIONS.md](AI_CUSTOM_EXTRACTION_INSTRUCTIONS.md).
 
+## Deleted Records
+
+The main Records table shows active records only. The old `Show Deleted` checkbox has been replaced by a `Deleted Records` toolbar button that opens a dedicated modal dialog for soft-deleted records.
+
+Deleted records can be searched, paginated, viewed in a condensed read-only detail layout, restored, or permanently deleted from that dialog. Deleted records must be restored before editing or changing PDFs. Existing managed PDFs can still be opened while a record is deleted, but upload, replace, remove, and AI extraction controls are hidden.
+
+Deleted records are retained for 30 days from `deleted_at`. Cleanup runs at backend startup, before loading the Deleted Records list, and periodically while the backend is active. Manual permanent deletion and Delete All require confirmation and reuse the same backend permanent-deletion service as automatic retention cleanup.
+
+See [DELETED_RECORDS.md](DELETED_RECORDS.md).
+
 ## Adding Fields
 
 Use the Fields screen to create a new metadata row. Choose one of the five user-facing field types: Text, Number, Date, Category, or True/False.
