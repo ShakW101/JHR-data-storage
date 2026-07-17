@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import type { FieldDefinition } from "../types/metadata";
@@ -157,6 +157,8 @@ function renderPage() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useRealTimers();
+  Object.defineProperty(window, "scrollTo", { value: vi.fn(), writable: true });
   vi.mocked(api.fields).mockResolvedValue(fields);
   vi.mocked(api.descriptionStatus).mockResolvedValue({
     is_complete: true,
@@ -169,6 +171,10 @@ beforeEach(() => {
   vi.mocked(api.extractRecordFromPdf).mockResolvedValue(extractionResult);
   vi.mocked(api.createRecord).mockResolvedValue(createdRecord);
   vi.mocked(api.storePdf).mockResolvedValue(createdRecord.pdf_status);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe("RecordCreatePage AI extraction", () => {
@@ -283,18 +289,106 @@ describe("RecordCreatePage AI extraction", () => {
     expect(api.storePdf).toHaveBeenCalledWith("record-1", file);
     expect(await screen.findByText("Case 2 of 3")).toBeInTheDocument();
     expect(screen.getByDisplayValue("40")).toBeInTheDocument();
+    expect(screen.getByText("Case 1 saved")).toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
 
     await user.click(screen.getByRole("button", { name: "Discard and Next" }));
     expect(api.createRecord).toHaveBeenCalledTimes(1);
     expect(api.storePdf).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("Case 3 of 3")).toBeInTheDocument();
     expect(screen.getByDisplayValue("50")).toBeInTheDocument();
+    expect(await screen.findByText("Case 2 discarded")).toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("button", { name: "Save and Next" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Discard and Next" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /^save$/i }));
     await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(2));
     expect(api.storePdf).toHaveBeenLastCalledWith("record-3", file);
+  });
+
+  it("does not scroll or show a case-saved message when Save and Next fails", async () => {
+    const user = userEvent.setup();
+    const file = new File(["%PDF-1.7\ncase"], "case.pdf", { type: "application/pdf" });
+    vi.mocked(api.createRecord).mockRejectedValue(new Error("save failed"));
+    vi.mocked(api.extractRecordFromPdf).mockResolvedValue({
+      ...extractionResult,
+      number_of_cases: 2,
+      cases: [
+        { age: "30", sex: "M" },
+        { age: "40", sex: "M" },
+      ],
+    });
+    renderPage();
+
+    await user.upload(await screen.findByLabelText(/choose pdf file/i), file);
+    await user.click(screen.getByRole("button", { name: /extract data with ai/i }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Multiple cases found" })).not.toBeInTheDocument());
+    await screen.findByDisplayValue("30");
+
+    await user.click(screen.getByRole("button", { name: "Save and Next" }));
+
+    expect(await screen.findByText("The record could not be saved. Please try again.")).toBeInTheDocument();
+    expect(screen.getByText("Case 1 of 2")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("30")).toBeInTheDocument();
+    expect(screen.queryByText("Case 1 saved")).not.toBeInTheDocument();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("keeps the next case usable while the discard notification is visible", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.extractRecordFromPdf).mockResolvedValue({
+      ...extractionResult,
+      number_of_cases: 2,
+      cases: [
+        { age: "30", sex: "M" },
+        { age: "40", sex: "M" },
+      ],
+    });
+    renderPage();
+    const file = new File(["%PDF-1.7\ncase"], "case.pdf", { type: "application/pdf" });
+
+    await user.upload(await screen.findByLabelText(/choose pdf file/i), file);
+    await user.click(screen.getByRole("button", { name: /extract data with ai/i }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Multiple cases found" })).not.toBeInTheDocument());
+    await screen.findByDisplayValue("30");
+    await user.click(screen.getByRole("button", { name: "Discard and Next" }));
+
+    expect(await screen.findByText("Case 2 of 2")).toBeInTheDocument();
+    expect(screen.getByText("Case 1 discarded")).toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
+
+    const ageInput = screen.getByLabelText("Age");
+    await user.clear(ageInput);
+    await user.type(ageInput, "41");
+    expect(screen.getByDisplayValue("41")).toBeInTheDocument();
+  });
+
+  it("automatically hides the case-advance notification", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.extractRecordFromPdf).mockResolvedValue({
+      ...extractionResult,
+      number_of_cases: 2,
+      cases: [
+        { age: "30", sex: "M" },
+        { age: "40", sex: "M" },
+      ],
+    });
+    renderPage();
+    const file = new File(["%PDF-1.7\ncase"], "case.pdf", { type: "application/pdf" });
+
+    await user.upload(await screen.findByLabelText(/choose pdf file/i), file);
+    await user.click(screen.getByRole("button", { name: /extract data with ai/i }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Multiple cases found" })).not.toBeInTheDocument());
+    await screen.findByDisplayValue("30");
+    await user.click(screen.getByRole("button", { name: "Discard and Next" }));
+
+    expect(await screen.findByText("Case 1 discarded")).toBeInTheDocument();
+
+    await waitFor(() => expect(screen.queryByText("Case 1 discarded")).not.toBeInTheDocument(), { timeout: 5000 });
   });
 
   it("removing a PDF preserves the extracted multi-case queue but later saves without a PDF", async () => {

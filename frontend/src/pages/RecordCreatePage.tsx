@@ -9,6 +9,7 @@ import {
   DialogContent,
   DialogTitle,
   LinearProgress,
+  Snackbar,
   Stack,
   Tooltip,
   Typography,
@@ -28,12 +29,21 @@ interface ExtractedCaseBatch {
   currentCaseIndex: number;
 }
 
+interface CaseAdvanceNotice {
+  id: number;
+  message: string;
+  severity: "success" | "info";
+}
+
+type CaseAdvanceNoticeInput = Omit<CaseAdvanceNotice, "id">;
+
 export function RecordCreatePage() {
   const navigate = useNavigate();
   const fieldsQuery = useFields(false);
   const descriptionStatus = useDescriptionStatus();
   const openAIStatus = useQuery({ queryKey: ["settings", "openai", "status"], queryFn: api.openAIStatus });
   const formRef = useRef<DynamicRecordFormHandle | null>(null);
+  const caseAdvanceNoticeIdRef = useRef(0);
   const [selectedPdf, setSelectedPdf] = useState<File | null>(null);
   const [extractionResult, setExtractionResult] = useState<RecordExtractionResult | null>(null);
   const [extractionError, setExtractionError] = useState<string | null>(null);
@@ -44,6 +54,7 @@ export function RecordCreatePage() {
   const [extractedBatch, setExtractedBatch] = useState<ExtractedCaseBatch | null>(null);
   const [multipleCasesDialogOpen, setMultipleCasesDialogOpen] = useState(false);
   const [zeroCasesDialogOpen, setZeroCasesDialogOpen] = useState(false);
+  const [caseAdvanceNotice, setCaseAdvanceNotice] = useState<CaseAdvanceNotice | null>(null);
   const mutation = useMutation({
     mutationFn: (payload: {
       values: FieldValueInput[];
@@ -55,6 +66,7 @@ export function RecordCreatePage() {
     onMutate: () => {
       setExtractionError(null);
       setSaveError(null);
+      setCaseAdvanceNotice(null);
       setAppliedSummary(null);
       setExtractedBatch(null);
       setMultipleCasesDialogOpen(false);
@@ -140,6 +152,7 @@ export function RecordCreatePage() {
     setExtractedBatch(null);
     setMultipleCasesDialogOpen(false);
     setZeroCasesDialogOpen(false);
+    setCaseAdvanceNotice(null);
     setAppliedSummary(null);
     setConflictValues(null);
     setConflictCount(0);
@@ -164,23 +177,30 @@ export function RecordCreatePage() {
     loadExtractedCase(extractedBatch.cases[0] ?? {}, { preserveDirty: false });
   }
 
-  function advanceToNextCase() {
-    if (!extractedBatch) return;
+  function advanceToNextCase(notice?: CaseAdvanceNoticeInput) {
+    if (!extractedBatch) return false;
     const nextIndex = extractedBatch.currentCaseIndex + 1;
-    if (nextIndex >= extractedBatch.numberOfCases) return;
+    if (nextIndex >= extractedBatch.numberOfCases) return false;
     const nextBatch = { ...extractedBatch, currentCaseIndex: nextIndex };
     setExtractedBatch(nextBatch);
     setSaveError(null);
     setExtractionError(null);
     loadExtractedCase(nextBatch.cases[nextIndex] ?? {}, { preserveDirty: false });
+    scrollCreateRecordToTop();
+    if (notice) {
+      caseAdvanceNoticeIdRef.current += 1;
+      setCaseAdvanceNotice({ ...notice, id: caseAdvanceNoticeIdRef.current });
+    }
+    return true;
   }
 
   async function handleSubmit(values: FieldValueInput[]) {
     setSaveError(null);
     try {
       if (isMultiCaseReview && !isLastExtractedCase) {
+        const savedCaseNumber = extractedBatch.currentCaseIndex + 1;
         await create(values, { navigateAfterSave: false });
-        advanceToNextCase();
+        advanceToNextCase({ message: `Case ${savedCaseNumber} saved`, severity: "success" });
         return;
       }
       await create(values, { navigateAfterSave: true });
@@ -193,7 +213,9 @@ export function RecordCreatePage() {
   }
 
   function discardAndNext() {
-    advanceToNextCase();
+    if (!extractedBatch) return;
+    const discardedCaseNumber = extractedBatch.currentCaseIndex + 1;
+    advanceToNextCase({ message: `Case ${discardedCaseNumber} discarded`, severity: "info" });
   }
 
   function applyExtractionResult(values: Record<string, unknown>, preserveDirty: boolean) {
@@ -328,6 +350,22 @@ export function RecordCreatePage() {
           </Button>
         </DialogActions>
       </Dialog>
+      <Snackbar
+        key={caseAdvanceNotice?.id ?? "case-advance-notice"}
+        open={Boolean(caseAdvanceNotice)}
+        autoHideDuration={3000}
+        onClose={(_, reason) => {
+          if (reason === "clickaway") return;
+          setCaseAdvanceNotice(null);
+        }}
+        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        message={caseAdvanceNotice?.message}
+        ContentProps={{
+          role: "status",
+          "aria-live": "polite",
+          sx: { bgcolor: caseAdvanceNotice?.severity === "success" ? "success.main" : "info.main" },
+        }}
+      />
     </Stack>
   );
 }
@@ -351,4 +389,8 @@ function clientExtractionId() {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `extract-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function scrollCreateRecordToTop() {
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
