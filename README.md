@@ -170,7 +170,9 @@ See [DELETED_RECORDS.md](DELETED_RECORDS.md).
 
 Opening or editing an active record from the Records page now keeps the user in the Records workspace. The page switches from the normal full-width table into a split layout with a condensed active-record table on the left and the selected record view or edit panel on the right.
 
-In split mode, the left table shows only Identifier, Year, Age, and Sex. The entire row opens the record, including keyboard activation with Enter or Space. View, Edit, Delete, PDF, and AI actions are hidden from the condensed rows; those actions remain available from the right-side record panel where appropriate. The normal Records toolbar actions and search bar return when the user clicks Back to Records from View mode.
+The Records page uses metadata-driven filters instead of a single global search bar. Add Filters lets the user select any active non-date metadata field, then enter a text contains filter, inclusive Number range, Category checkbox selections, or a True/False value. Filters are applied server-side, combined with AND across fields, and Category selections are OR within that field.
+
+In split mode, the left table shows only Identifier, Year, Age, and Sex. The entire row opens the record, including keyboard activation with Enter or Space. View, Edit, Delete, PDF, AI actions, and filter controls are hidden from the condensed rows; those actions remain available from the right-side record panel where appropriate. Active filters stay applied while hidden. The normal Records toolbar actions and filter controls return when the user clicks Back to Records from View mode.
 
 Edit mode runs inside the right panel with explicit Save and Cancel actions. Dirty edits are protected when cancelling or switching to another record.
 
@@ -261,5 +263,5 @@ Also back up the configured managed PDF storage directory.
 ## Known Limitations
 
 - The interactive future CSV mapping wizard is scaffolded but not fully implemented; the initial seed importer and CSV export are implemented.
-- Frontend filters are currently search/include-deleted plus dynamic table columns; richer per-field filter UI is a next step.
+- Record filters currently support Text, Number, Category, and True/False fields. Date fields are intentionally excluded until a date-range UI is added.
 - Tauri compilation currently requires adding the Windows icon asset referenced by Tauri's build step at `src-tauri/icons/icon.ico`.

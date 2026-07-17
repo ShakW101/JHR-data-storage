@@ -3,6 +3,30 @@ export interface FieldValueInput {
   value: unknown;
 }
 
+export type RecordFilter =
+  | {
+      field_key: string;
+      field_type: "text";
+      operator: "contains";
+      value: string;
+    }
+  | {
+      field_key: string;
+      field_type: "number";
+      minimum: string;
+      maximum: string;
+    }
+  | {
+      field_key: string;
+      field_type: "category";
+      values: string[];
+    }
+  | {
+      field_key: string;
+      field_type: "boolean";
+      value: boolean | null;
+    };
+
 export interface RecordListItem {
   id: string;
   record_identifier: string;

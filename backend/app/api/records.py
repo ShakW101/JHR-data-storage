@@ -1,6 +1,8 @@
+import json
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import ValidationError
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
@@ -12,6 +14,7 @@ from app.schemas.records import (
     PdfStatusRead,
     PermanentDeletionResult,
     RecordCreate,
+    RecordFilter,
     RecordDetail,
     RecordListResponse,
     RecordUpdate,
@@ -29,12 +32,17 @@ def records(
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=200),
     search: str | None = None,
+    filters: str | None = None,
     include_deleted: bool = False,
     db: Session = Depends(get_db),
 ):
-    return record_service.list_records(
-        db, page=page, page_size=page_size, search=search, include_deleted=include_deleted
-    )
+    try:
+        parsed_filters = _parse_record_filters(filters)
+        return record_service.list_records(
+            db, page=page, page_size=page_size, search=search, filters=parsed_filters, include_deleted=include_deleted
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"error_code": "INVALID_RECORD_FILTER", "message": str(exc)}) from exc
 
 
 @router.post("", response_model=RecordDetail)
@@ -177,3 +185,18 @@ def _detail(db: Session, record_id: UUID) -> RecordDetail:
         storage_root = None
     item = record_service.record_payload(record, fields, storage_root=storage_root)
     return RecordDetail(**item.model_dump(), deleted_at=record.deleted_at, version=record.version)
+
+
+def _parse_record_filters(raw: str | None) -> list[RecordFilter]:
+    if not raw:
+        return []
+    try:
+        decoded = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Record filters must be valid JSON.") from exc
+    if not isinstance(decoded, list):
+        raise ValueError("Record filters must be a JSON array.")
+    try:
+        return [RecordFilter.model_validate(item) for item in decoded]
+    except ValidationError as exc:
+        raise ValueError("Record filters are not valid.") from exc

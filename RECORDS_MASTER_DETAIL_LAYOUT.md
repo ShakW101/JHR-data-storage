@@ -45,9 +45,9 @@ While split-screen mode is active, page-level actions unrelated to the current s
 - Export CSV
 - Copy AI Prompt
 - Preview AI Prompt
-- Search
+- Record filters
 
-The search state remains active while hidden. Pagination remains available inside the left-side list.
+Active filters remain applied while the filter controls are hidden. Pagination remains available inside the left-side list.
 
 ## Pagination
 
@@ -86,7 +86,7 @@ The app also registers a browser `beforeunload` guard while the split edit form 
 
 ## Routing strategy
 
-The primary workflow uses local Records-page state so table search, pagination, and scroll position are preserved when opening, editing, switching, and closing records.
+The primary workflow uses local Records-page state so metadata filters, pagination, and scroll position are preserved when opening, editing, switching, and closing records.
 
 Legacy URLs remain compatible:
 
@@ -109,7 +109,7 @@ Frontend tests cover:
 - Split-screen mode
 - Condensed clickable-row columns with no row actions
 - Selected-row state
-- Hidden search with preserved search state
+- Hidden filters with preserved filter state
 - Left-pane compact pagination
 - Back behavior and toolbar restoration
 - Edit-in-panel behavior

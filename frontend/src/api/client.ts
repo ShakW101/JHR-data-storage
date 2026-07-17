@@ -24,6 +24,7 @@ import type {
   PermanentDeletionResult,
   RecordExtractionResult,
   RecordDetail,
+  RecordFilter,
   RecordListResponse,
 } from "../types/records";
 
@@ -84,12 +85,12 @@ export const api = {
     if (entityId) query.set("entity_id", entityId);
     return request<MetadataAudit[]>(`/metadata/audit?${query}`);
   },
-  records: (params: { page: number; pageSize: number; search?: string }) => {
+  records: (params: { page: number; pageSize: number; filters?: RecordFilter[] }) => {
     const query = new URLSearchParams({
       page: String(params.page),
       page_size: String(params.pageSize),
     });
-    if (params.search) query.set("search", params.search);
+    if (params.filters && params.filters.length > 0) query.set("filters", JSON.stringify(params.filters));
     return request<RecordListResponse>(`/records?${query}`);
   },
   deletedRecords: (params: { page: number; pageSize: number; search?: string; sort?: string; direction?: "asc" | "desc" }) => {

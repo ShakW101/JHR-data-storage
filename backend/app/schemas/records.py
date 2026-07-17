@@ -26,6 +26,16 @@ class RecordUpdate(BaseModel):
     version: int | None = None
 
 
+class RecordFilter(BaseModel):
+    field_key: str
+    field_type: str
+    operator: str | None = None
+    value: Any = None
+    minimum: str | None = None
+    maximum: str | None = None
+    values: list[str] = Field(default_factory=list)
+
+
 class PdfStatusRead(BaseModel):
     status: str
     managed_filename: str | None = None

@@ -5,13 +5,21 @@ import {
   Alert,
   Box,
   Button,
+  Checkbox,
   Dialog,
   DialogActions,
   DialogContent,
   DialogContentText,
   DialogTitle,
+  FormControl,
+  FormControlLabel,
+  FormLabel,
   IconButton,
   LinearProgress,
+  Menu,
+  MenuItem,
+  Radio,
+  RadioGroup,
   Stack,
   Table,
   TableBody,
@@ -30,6 +38,7 @@ import EditIcon from "@mui/icons-material/Edit";
 import VisibilityIcon from "@mui/icons-material/Visibility";
 import DownloadIcon from "@mui/icons-material/Download";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import CloseIcon from "@mui/icons-material/Close";
 
 import { api } from "../api/client";
 import { DeletedRecordsDialog } from "../components/DeletedRecordsDialog";
@@ -38,7 +47,15 @@ import { RecordWorkspacePanel, type RecordPanelMode } from "../components/Record
 import { useFields } from "../api/queries";
 import { formatValue } from "../dynamic-fields/valueFormatting";
 import type { FieldDefinition } from "../types/metadata";
-import type { GeneratedExtractionPrompt, RecordListItem } from "../types/records";
+import type { GeneratedExtractionPrompt, RecordFilter, RecordListItem } from "../types/records";
+
+type ConfiguredRecordFilter =
+  | { fieldKey: string; fieldType: "text"; value: string }
+  | { fieldKey: string; fieldType: "number"; minimum: string; maximum: string }
+  | { fieldKey: string; fieldType: "category"; values: string[] }
+  | { fieldKey: string; fieldType: "boolean"; value: boolean | null };
+
+const FILTER_DEBOUNCE_MS = 300;
 
 export function RecordsPage() {
   const queryClient = useQueryClient();
@@ -49,7 +66,10 @@ export function RecordsPage() {
   const lastScrollTopRef = useRef(0);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
-  const [search, setSearch] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterAnchorEl, setFilterAnchorEl] = useState<HTMLElement | null>(null);
+  const [configuredFilters, setConfiguredFilters] = useState<ConfiguredRecordFilter[]>([]);
+  const [debouncedFilters, setDebouncedFilters] = useState<RecordFilter[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
   const [promptPreview, setPromptPreview] = useState<GeneratedExtractionPrompt | null>(null);
@@ -63,6 +83,24 @@ export function RecordsPage() {
   const [pendingOpenRecord, setPendingOpenRecord] = useState<{ id: string; identifier: string } | null>(null);
   const fieldsQuery = useFields(true);
   const isSplitMode = Boolean(selectedRecordId);
+  const filterableFields = useMemo(
+    () =>
+      (fieldsQuery.data ?? [])
+        .filter((field) => field.is_active && field.field_type.storage_kind !== "date" && !configuredFilters.some((filter) => filter.fieldKey === field.field_key))
+        .sort((left, right) => {
+          const groupOrder = (left.field_group?.display_order ?? 9999) - (right.field_group?.display_order ?? 9999);
+          if (groupOrder !== 0) return groupOrder;
+          const groupName = (left.field_group?.display_name ?? "").localeCompare(right.field_group?.display_name ?? "");
+          if (groupName !== 0) return groupName;
+          const fieldOrder = left.display_order - right.display_order;
+          if (fieldOrder !== 0) return fieldOrder;
+          return left.display_name.localeCompare(right.display_name);
+        }),
+    [configuredFilters, fieldsQuery.data],
+  );
+  const effectiveFilters = useMemo(() => buildEffectiveFilters(configuredFilters), [configuredFilters]);
+  const effectiveFilterKey = useMemo(() => JSON.stringify(effectiveFilters), [effectiveFilters]);
+  const debouncedFilterKey = useMemo(() => JSON.stringify(debouncedFilters), [debouncedFilters]);
 
   useEffect(() => {
     const state = location.state as { message?: unknown } | null;
@@ -85,9 +123,18 @@ export function RecordsPage() {
     }
   }, [isSplitMode]);
 
+  useEffect(() => {
+    const handle = window.setTimeout(() => setDebouncedFilters(effectiveFilters), FILTER_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [effectiveFilters]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [effectiveFilterKey]);
+
   const recordsQuery = useQuery({
-    queryKey: ["records", page, pageSize, search],
-    queryFn: () => api.records({ page: page + 1, pageSize, search }),
+    queryKey: ["records", page, pageSize, debouncedFilterKey],
+    queryFn: () => api.records({ page: page + 1, pageSize, filters: debouncedFilters }),
   });
   const deleteMutation = useMutation({
     mutationFn: (record: RecordListItem) => api.softDeleteRecord(record.id),
@@ -210,9 +257,29 @@ export function RecordsPage() {
         )}
       </Stack>
       {!isSplitMode && (
-        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-          <TextField label="Search" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ maxWidth: 420 }} fullWidth />
-        </Stack>
+        <RecordsFilterPanel
+          open={filtersOpen}
+          anchorEl={filterAnchorEl}
+          filters={configuredFilters}
+          fields={fieldsQuery.data ?? []}
+          filterableFields={filterableFields}
+          onToggleOpen={() => setFiltersOpen((current) => !current)}
+          onOpenMenu={(anchor) => setFilterAnchorEl(anchor)}
+          onCloseMenu={() => setFilterAnchorEl(null)}
+          onAddFilter={(field) => {
+            setConfiguredFilters((current) => [...current, newConfiguredFilter(field)]);
+            setFiltersOpen(true);
+            setFilterAnchorEl(null);
+          }}
+          onChangeFilter={(nextFilter) => {
+            setConfiguredFilters((current) =>
+              current.map((filter) => (filter.fieldKey === nextFilter.fieldKey ? nextFilter : filter)),
+            );
+          }}
+          onRemoveFilter={(fieldKey) => {
+            setConfiguredFilters((current) => current.filter((filter) => filter.fieldKey !== fieldKey));
+          }}
+        />
       )}
       {(recordsQuery.isLoading || fieldsQuery.isLoading) && <LinearProgress />}
       {recordsQuery.error && <Alert severity="error">Records could not be loaded.</Alert>}
@@ -342,6 +409,225 @@ export function RecordsPage() {
         onDiscard={discardAndOpenPendingRecord}
       />
     </Stack>
+  );
+}
+
+function RecordsFilterPanel({
+  open,
+  anchorEl,
+  filters,
+  fields,
+  filterableFields,
+  onToggleOpen,
+  onOpenMenu,
+  onCloseMenu,
+  onAddFilter,
+  onChangeFilter,
+  onRemoveFilter,
+}: {
+  open: boolean;
+  anchorEl: HTMLElement | null;
+  filters: ConfiguredRecordFilter[];
+  fields: FieldDefinition[];
+  filterableFields: FieldDefinition[];
+  onToggleOpen: () => void;
+  onOpenMenu: (anchor: HTMLElement) => void;
+  onCloseMenu: () => void;
+  onAddFilter: (field: FieldDefinition) => void;
+  onChangeFilter: (filter: ConfiguredRecordFilter) => void;
+  onRemoveFilter: (fieldKey: string) => void;
+}) {
+  const fieldByKey = useMemo(() => new Map(fields.map((field) => [field.field_key, field])), [fields]);
+  const appliedCount = buildEffectiveFilters(filters).length;
+  const summary = filterSummary(filters, fieldByKey);
+
+  return (
+    <Box
+      component="section"
+      aria-label="Record filters"
+      sx={{
+        border: "1px solid",
+        borderColor: "divider",
+        bgcolor: "background.paper",
+        p: 1.5,
+      }}
+    >
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1.5} alignItems={{ md: "center" }}>
+        <Button variant={open ? "outlined" : "contained"} onClick={onToggleOpen}>
+          {open ? "Hide Filters" : filters.length > 0 ? "Edit Filters" : "Add Filters"}
+        </Button>
+        {!open && (
+          <Typography variant="body2" color={filters.length > 0 ? "text.primary" : "text.secondary"}>
+            {filters.length > 0 ? summary : "No filters set"}
+          </Typography>
+        )}
+        {open && (
+          <Button
+            variant="outlined"
+            onClick={(event) => onOpenMenu(event.currentTarget)}
+            disabled={filterableFields.length === 0}
+          >
+            {filters.length > 0 ? "Add Another Filter" : "Set a Filter"}
+          </Button>
+        )}
+      </Stack>
+
+      {open && (
+        <Stack spacing={1.25} sx={{ mt: 1.5, maxHeight: 320, overflowY: "auto", pr: 0.5 }}>
+          {filters.length === 0 && <Typography variant="body2" color="text.secondary">No filters set.</Typography>}
+          {filters.map((filter) => {
+            const field = fieldByKey.get(filter.fieldKey);
+            if (!field) return null;
+            return (
+              <RecordFilterRow
+                key={filter.fieldKey}
+                filter={filter}
+                field={field}
+                onChange={onChangeFilter}
+                onRemove={() => onRemoveFilter(filter.fieldKey)}
+              />
+            );
+          })}
+          {filters.length > 0 && (
+            <Typography variant="caption" color="text.secondary">
+              {appliedCount} active {appliedCount === 1 ? "filter" : "filters"}. Filters are combined across fields.
+            </Typography>
+          )}
+        </Stack>
+      )}
+
+      <Menu anchorEl={anchorEl} open={Boolean(anchorEl)} onClose={onCloseMenu}>
+        {filterableFields.length === 0 ? (
+          <MenuItem disabled>No more fields available</MenuItem>
+        ) : (
+          filterableFields.map((field) => (
+            <MenuItem key={field.id} onClick={() => onAddFilter(field)}>
+              <Stack spacing={0}>
+                <Typography variant="body2">{field.display_name}</Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {field.field_group?.display_name ?? "Ungrouped"} - {field.field_type.display_name}
+                </Typography>
+              </Stack>
+            </MenuItem>
+          ))
+        )}
+      </Menu>
+    </Box>
+  );
+}
+
+function RecordFilterRow({
+  filter,
+  field,
+  onChange,
+  onRemove,
+}: {
+  filter: ConfiguredRecordFilter;
+  field: FieldDefinition;
+  onChange: (filter: ConfiguredRecordFilter) => void;
+  onRemove: () => void;
+}) {
+  const error = filterError(filter);
+  return (
+    <Box
+      sx={{
+        border: "1px solid",
+        borderColor: error ? "error.main" : "divider",
+        p: 1,
+      }}
+    >
+      <Stack direction={{ xs: "column", md: "row" }} spacing={1} alignItems={{ md: "flex-start" }}>
+        <Box sx={{ minWidth: { md: 180 }, flexShrink: 0 }}>
+          <Typography variant="subtitle2">{field.display_name}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {field.field_type.display_name}
+          </Typography>
+        </Box>
+        <Box sx={{ flexGrow: 1 }}>
+          {filter.fieldType === "text" && (
+            <TextField
+              size="small"
+              label="Contains"
+              value={filter.value}
+              onChange={(event) => onChange({ ...filter, value: event.target.value })}
+              fullWidth
+            />
+          )}
+          {filter.fieldType === "number" && (
+            <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+              <TextField
+                size="small"
+                label="Minimum"
+                value={filter.minimum}
+                error={Boolean(error)}
+                onChange={(event) => onChange({ ...filter, minimum: event.target.value })}
+                inputProps={{ inputMode: "decimal" }}
+              />
+              <TextField
+                size="small"
+                label="Maximum"
+                value={filter.maximum}
+                error={Boolean(error)}
+                onChange={(event) => onChange({ ...filter, maximum: event.target.value })}
+                inputProps={{ inputMode: "decimal" }}
+              />
+            </Stack>
+          )}
+          {filter.fieldType === "category" && (
+            <Stack direction="row" flexWrap="wrap" gap={1}>
+              {field.options
+                .filter((option) => option.is_active)
+                .sort((left, right) => left.display_order - right.display_order || left.display_label.localeCompare(right.display_label))
+                .map((option) => (
+                  <FormControlLabel
+                    key={option.id}
+                    control={
+                      <Checkbox
+                        size="small"
+                        checked={filter.values.includes(option.option_value)}
+                        onChange={(event) => {
+                          const nextValues = event.target.checked
+                            ? [...filter.values, option.option_value]
+                            : filter.values.filter((value) => value !== option.option_value);
+                          onChange({ ...filter, values: nextValues });
+                        }}
+                      />
+                    }
+                    label={option.display_label}
+                  />
+                ))}
+            </Stack>
+          )}
+          {filter.fieldType === "boolean" && (
+            <FormControl>
+              <FormLabel>Value</FormLabel>
+              <RadioGroup
+                row
+                value={filter.value === null ? "" : String(filter.value)}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  onChange({ ...filter, value: next === "" ? null : next === "true" });
+                }}
+              >
+                <FormControlLabel value="" control={<Radio size="small" />} label="Any" />
+                <FormControlLabel value="true" control={<Radio size="small" />} label="True" />
+                <FormControlLabel value="false" control={<Radio size="small" />} label="False" />
+              </RadioGroup>
+            </FormControl>
+          )}
+          {error && (
+            <Typography variant="caption" color="error" sx={{ display: "block", mt: 0.5 }}>
+              {error}
+            </Typography>
+          )}
+        </Box>
+        <Tooltip title="Remove filter">
+          <IconButton aria-label={`Remove ${field.display_name} filter`} onClick={onRemove}>
+            <CloseIcon />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+    </Box>
   );
 }
 
@@ -571,6 +857,101 @@ function DiscardOpenRecordDialog({
 function formatSummary(field: FieldDefinition | undefined, value: unknown) {
   if (!field) return value == null ? "" : String(value);
   return formatValue(field, value);
+}
+
+function newConfiguredFilter(field: FieldDefinition): ConfiguredRecordFilter {
+  const kind = field.field_type.storage_kind;
+  if (kind === "number") return { fieldKey: field.field_key, fieldType: "number", minimum: "", maximum: "" };
+  if (kind === "category") return { fieldKey: field.field_key, fieldType: "category", values: [] };
+  if (kind === "boolean") return { fieldKey: field.field_key, fieldType: "boolean", value: null };
+  return { fieldKey: field.field_key, fieldType: "text", value: "" };
+}
+
+function buildEffectiveFilters(filters: ConfiguredRecordFilter[]): RecordFilter[] {
+  const effective: RecordFilter[] = [];
+  for (const filter of filters) {
+    if (filter.fieldType === "text") {
+      const value = filter.value.trim();
+      if (value) effective.push({ field_key: filter.fieldKey, field_type: "text", operator: "contains", value });
+      continue;
+    }
+    if (filter.fieldType === "number") {
+      const minimum = filter.minimum.trim();
+      const maximum = filter.maximum.trim();
+      if (!minimum && !maximum) continue;
+      if (filterError(filter)) continue;
+      effective.push({ field_key: filter.fieldKey, field_type: "number", minimum, maximum });
+      continue;
+    }
+    if (filter.fieldType === "category") {
+      if (filter.values.length) effective.push({ field_key: filter.fieldKey, field_type: "category", values: filter.values });
+      continue;
+    }
+    if (filter.fieldType === "boolean") {
+      if (filter.value !== null) effective.push({ field_key: filter.fieldKey, field_type: "boolean", value: filter.value });
+    }
+  }
+  return effective;
+}
+
+function filterSummary(filters: ConfiguredRecordFilter[], fieldByKey: Map<string, FieldDefinition>) {
+  if (filters.length === 0) return "No filters set";
+  const parts = filters.map((filter) => {
+    const field = fieldByKey.get(filter.fieldKey);
+    const name = field?.display_name ?? filter.fieldKey;
+    if (filter.fieldType === "text") return filter.value.trim() ? `${name} contains "${filter.value.trim()}"` : `${name} is not set`;
+    if (filter.fieldType === "number") {
+      const range = [filter.minimum.trim() ? `min ${filter.minimum.trim()}` : "", filter.maximum.trim() ? `max ${filter.maximum.trim()}` : ""]
+        .filter(Boolean)
+        .join(", ");
+      return range ? `${name}: ${range}` : `${name} is not set`;
+    }
+    if (filter.fieldType === "category") return filter.values.length ? `${name}: ${filter.values.join(" or ")}` : `${name} is not set`;
+    if (filter.fieldType === "boolean") return filter.value === null ? `${name} is not set` : `${name}: ${filter.value ? "True" : "False"}`;
+    return name;
+  });
+  return parts.join(" - ");
+}
+
+function filterError(filter: ConfiguredRecordFilter) {
+  if (filter.fieldType !== "number") return null;
+  const minimum = filter.minimum.trim();
+  const maximum = filter.maximum.trim();
+  if (minimum && !isDecimalInput(minimum)) return "Minimum must be a valid number.";
+  if (maximum && !isDecimalInput(maximum)) return "Maximum must be a valid number.";
+  if (minimum && maximum && decimalGreaterThan(minimum, maximum)) return "Minimum cannot be greater than maximum.";
+  return null;
+}
+
+function isDecimalInput(value: string) {
+  return /^-?(?:\d+|\d+\.\d+|\d+\.)$/.test(value);
+}
+
+function decimalGreaterThan(left: string, right: string) {
+  const leftParts = decimalParts(left);
+  const rightParts = decimalParts(right);
+  if (leftParts.sign !== rightParts.sign) return leftParts.sign > rightParts.sign;
+  const absCompare = compareAbsoluteDecimal(leftParts, rightParts);
+  return leftParts.sign < 0 ? absCompare < 0 : absCompare > 0;
+}
+
+function decimalParts(value: string) {
+  const sign = value.startsWith("-") ? -1 : 1;
+  const unsigned = value.replace(/^-/, "");
+  const [rawInteger, rawFraction = ""] = unsigned.split(".");
+  const integer = rawInteger.replace(/^0+(?=\d)/, "") || "0";
+  return { sign, integer, fraction: rawFraction };
+}
+
+function compareAbsoluteDecimal(left: ReturnType<typeof decimalParts>, right: ReturnType<typeof decimalParts>) {
+  if (left.integer.length !== right.integer.length) return left.integer.length > right.integer.length ? 1 : -1;
+  const integerCompare = left.integer.localeCompare(right.integer);
+  if (integerCompare !== 0) return integerCompare > 0 ? 1 : -1;
+  const maxFractionLength = Math.max(left.fraction.length, right.fraction.length);
+  const leftFraction = left.fraction.padEnd(maxFractionLength, "0");
+  const rightFraction = right.fraction.padEnd(maxFractionLength, "0");
+  if (leftFraction === rightFraction) return 0;
+  return leftFraction > rightFraction ? 1 : -1;
 }
 
 function isInteractiveElement(target: EventTarget | null) {

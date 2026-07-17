@@ -161,6 +161,93 @@ const fieldDefinitions = [
       { id: "opt-female", field_definition_id: "field-sex", option_value: "Female", display_label: "Female", description: "Female.", display_order: 2, is_active: true },
     ],
   },
+  {
+    id: "field-critical",
+    field_key: "critical",
+    display_name: "Critical",
+    description: "Critical case flag.",
+    field_type_id: "type-boolean",
+    field_type: {
+      id: "type-boolean",
+      type_key: "boolean",
+      display_name: "True/False",
+      storage_kind: "boolean" as const,
+      supports_options: false,
+      supports_min_max: false,
+      supports_decimal_places: false,
+      supports_multiple_values: false,
+      is_active: true,
+    },
+    field_group_id: "group-general",
+    field_group: { id: "group-general", group_key: "general", display_name: "General", description: "General.", display_order: 20, is_active: true, field_count: 3 },
+    is_required: false,
+    allow_null: true,
+    is_active: true,
+    display_order: 3,
+    is_unique: false,
+    show_in_table: false,
+    is_searchable: false,
+    is_filterable: true,
+    options: [],
+  },
+  {
+    id: "field-admission-date",
+    field_key: "admission_date",
+    display_name: "Admission Date",
+    description: "Admission date.",
+    field_type_id: "type-date",
+    field_type: {
+      id: "type-date",
+      type_key: "date",
+      display_name: "Date",
+      storage_kind: "date" as const,
+      supports_options: false,
+      supports_min_max: false,
+      supports_decimal_places: false,
+      supports_multiple_values: false,
+      is_active: true,
+    },
+    field_group_id: "group-general",
+    field_group: { id: "group-general", group_key: "general", display_name: "General", description: "General.", display_order: 20, is_active: true, field_count: 3 },
+    is_required: false,
+    allow_null: true,
+    is_active: true,
+    display_order: 4,
+    is_unique: false,
+    show_in_table: false,
+    is_searchable: false,
+    is_filterable: true,
+    options: [],
+  },
+  {
+    id: "field-inactive",
+    field_key: "inactive_field",
+    display_name: "Inactive Field",
+    description: "Inactive field.",
+    field_type_id: "type-text",
+    field_type: {
+      id: "type-text",
+      type_key: "text",
+      display_name: "Text",
+      storage_kind: "text" as const,
+      supports_options: false,
+      supports_min_max: false,
+      supports_decimal_places: false,
+      supports_multiple_values: false,
+      is_active: true,
+    },
+    field_group_id: "group-general",
+    field_group: { id: "group-general", group_key: "general", display_name: "General", description: "General.", display_order: 20, is_active: true, field_count: 3 },
+    is_required: false,
+    allow_null: true,
+    is_active: false,
+    display_order: 5,
+    is_unique: false,
+    show_in_table: false,
+    is_searchable: false,
+    is_filterable: true,
+    options: [],
+  },
 ];
 
 const recordDetails = {
@@ -348,6 +435,101 @@ describe("RecordsPage Deleted Records workflow", () => {
   });
 });
 
+describe("RecordsPage metadata filters", () => {
+  beforeEach(() => {
+    vi.mocked(api.records).mockResolvedValue({ items: records, total: records.length, page: 1, page_size: 25 });
+  });
+
+  async function openFilterMenu() {
+    fireEvent.click(await screen.findByRole("button", { name: "Add Filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set a Filter" }));
+    return screen.getByRole("menu");
+  }
+
+  it("shows filterable active non-date fields from metadata", async () => {
+    renderRecords();
+    const menu = await openFilterMenu();
+
+    expect(within(menu).getByText("Year")).toBeInTheDocument();
+    expect(within(menu).getByText("Age")).toBeInTheDocument();
+    expect(within(menu).getByText("Sex")).toBeInTheDocument();
+    expect(within(menu).getByText("Critical")).toBeInTheDocument();
+    expect(within(menu).queryByText("Admission Date")).not.toBeInTheDocument();
+    expect(within(menu).queryByText("Inactive Field")).not.toBeInTheDocument();
+  });
+
+  it("sends a debounced text contains filter", async () => {
+    renderRecords();
+    await openFilterMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Year/ }));
+
+    fireEvent.change(screen.getByLabelText("Contains"), { target: { value: "2020" } });
+
+    await waitFor(() =>
+      expect(api.records).toHaveBeenLastCalledWith({
+        page: 1,
+        pageSize: 25,
+        filters: [{ field_key: "year", field_type: "text", operator: "contains", value: "2020" }],
+      }),
+    );
+  });
+
+  it("sends inclusive number ranges without coercing input values", async () => {
+    renderRecords();
+    await openFilterMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Age/ }));
+
+    fireEvent.change(screen.getByLabelText("Minimum"), { target: { value: "30" } });
+    fireEvent.change(screen.getByLabelText("Maximum"), { target: { value: "120" } });
+
+    await waitFor(() =>
+      expect(api.records).toHaveBeenLastCalledWith({
+        page: 1,
+        pageSize: 25,
+        filters: [{ field_key: "age", field_type: "number", minimum: "30", maximum: "120" }],
+      }),
+    );
+    expect(screen.getByLabelText("Minimum")).toHaveValue("30");
+    expect(screen.getByLabelText("Maximum")).toHaveValue("120");
+  });
+
+  it("sends category checkbox filters as an OR list", async () => {
+    renderRecords();
+    await openFilterMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Sex/ }));
+
+    fireEvent.click(screen.getByLabelText("Male"));
+    fireEvent.click(screen.getByLabelText("Female"));
+
+    await waitFor(() =>
+      expect(api.records).toHaveBeenLastCalledWith({
+        page: 1,
+        pageSize: 25,
+        filters: [{ field_key: "sex", field_type: "category", values: ["Male", "Female"] }],
+      }),
+    );
+  });
+
+  it("sends true false filters and removes filters visually", async () => {
+    renderRecords();
+    await openFilterMenu();
+    fireEvent.click(screen.getByRole("menuitem", { name: /Critical/ }));
+
+    fireEvent.click(screen.getByLabelText("False"));
+
+    await waitFor(() =>
+      expect(api.records).toHaveBeenLastCalledWith({
+        page: 1,
+        pageSize: 25,
+        filters: [{ field_key: "critical", field_type: "boolean", value: false }],
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove Critical filter" }));
+    expect(screen.queryByText("Critical")).not.toBeInTheDocument();
+  });
+});
+
 describe("RecordsPage master-detail workspace", () => {
   beforeEach(() => {
     vi.mocked(api.records).mockResolvedValue({ items: records, total: records.length, page: 1, page_size: 25 });
@@ -365,7 +547,7 @@ describe("RecordsPage master-detail workspace", () => {
     expect(screen.getByText("Year")).toBeInTheDocument();
     expect(screen.getByText("Age")).toBeInTheDocument();
     expect(screen.getByText("Sex")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Filters/i })).not.toBeInTheDocument();
     expect(screen.queryByText("Create Record")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deleted Records" })).not.toBeInTheDocument();
     expect(screen.queryByText("Export CSV")).not.toBeInTheDocument();
@@ -403,9 +585,9 @@ describe("RecordsPage master-detail workspace", () => {
   it("restores the full table and toolbar when Back to Records is clicked", async () => {
     renderRecords();
 
-    fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "JHR" } });
+    expect(await screen.findByRole("button", { name: "Add Filters" })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
-    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Filters/i })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Back to Records" }));
 
     expect(await screen.findByText("Create Record")).toBeInTheDocument();
@@ -413,8 +595,8 @@ describe("RecordsPage master-detail workspace", () => {
     expect(screen.getByText("Export CSV")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit record JHR-0042" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete record JHR-0042" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Search")).toHaveValue("JHR");
-    expect(api.records).toHaveBeenLastCalledWith({ page: 1, pageSize: 25, search: "JHR" });
+    expect(screen.getByRole("button", { name: "Add Filters" })).toBeInTheDocument();
+    expect(api.records).toHaveBeenCalledWith({ page: 1, pageSize: 25, filters: [] });
   });
 
   it("opens Edit inside the right panel, saves, and returns to View mode", async () => {
@@ -496,17 +678,17 @@ describe("RecordsPage master-detail workspace", () => {
     expect(within(recordsRegion).getByText("Rows per page:")).toBeInTheDocument();
     fireEvent.mouseDown(within(recordsRegion).getByRole("combobox", { name: "Rows per page:" }));
     fireEvent.click(await screen.findByRole("option", { name: "10" }));
-    await waitFor(() => expect(api.records).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, search: "" }));
+    await waitFor(() => expect(api.records).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, filters: [] }));
 
     fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
     const condensedRegion = await screen.findByRole("region", { name: "Condensed records list" });
     expect(within(condensedRegion).getByText("Rows:")).toBeInTheDocument();
     expect(within(condensedRegion).getByRole("combobox", { name: "Rows:" })).toHaveTextContent("10");
-    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Filters/i })).not.toBeInTheDocument();
 
     fireEvent.click(await screen.findByRole("button", { name: "Back to Records" }));
     const restoredRegion = await screen.findByRole("region", { name: "Records list" });
-    expect(screen.getByLabelText("Search")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Add Filters" })).toBeInTheDocument();
     expect(within(restoredRegion).getByRole("combobox", { name: "Rows per page:" })).toHaveTextContent("10");
   });
 

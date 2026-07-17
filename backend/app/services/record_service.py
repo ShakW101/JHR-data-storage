@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import Select, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.models.audit import RecordChangeLog
@@ -13,6 +14,7 @@ from app.schemas.records import (
     DeletedRecordListItem,
     DeletedRecordListResponse,
     FieldValueInput,
+    RecordFilter,
     RecordCreate,
     RecordListItem,
     RecordListResponse,
@@ -84,6 +86,7 @@ def list_records(
     page: int = 1,
     page_size: int = 25,
     search: str | None = None,
+    filters: list[RecordFilter] | None = None,
     include_deleted: bool = False,
 ) -> RecordListResponse:
     stmt: Select[tuple[Record]] = select(Record).options(selectinload(Record.values))
@@ -95,6 +98,9 @@ def list_records(
         term = f"%{search.strip()}%"
         stmt = stmt.where(or_(Record.record_identifier.ilike(term), Record.pdf_path.ilike(term)))
         count_stmt = count_stmt.where(or_(Record.record_identifier.ilike(term), Record.pdf_path.ilike(term)))
+    for criterion in _validated_effective_filters(db, filters or []):
+        stmt = stmt.where(criterion)
+        count_stmt = count_stmt.where(criterion)
     total = db.scalar(count_stmt) or 0
     records = list(
         db.scalars(
@@ -112,6 +118,121 @@ def list_records(
         page=page,
         page_size=page_size,
     )
+
+
+def _validated_effective_filters(db: Session, filters: list[RecordFilter]):
+    fields = {
+        field.field_key: field
+        for field in db.scalars(
+            select(FieldDefinition).options(selectinload(FieldDefinition.field_type), selectinload(FieldDefinition.options))
+        ).all()
+    }
+    seen: set[str] = set()
+    criteria = []
+    for item in filters:
+        field = fields.get(item.field_key)
+        if field is None or not field.is_active:
+            raise ValueError(f"Unknown or inactive filter field: {item.field_key}")
+        if field.field_key in seen:
+            raise ValueError(f"Duplicate filter for field: {field.field_key}")
+        seen.add(field.field_key)
+        kind = field.field_type.storage_kind
+        if item.field_type != kind:
+            raise ValueError(f"Filter type for {field.display_name} does not match metadata.")
+        if kind == "date":
+            raise ValueError("Date fields cannot be filtered.")
+        if kind == "text":
+            criterion = _text_filter(field, item)
+        elif kind == "number":
+            criterion = _number_filter(field, item)
+        elif kind == "category":
+            criterion = _category_filter(field, item)
+        elif kind == "boolean":
+            criterion = _boolean_filter(field, item)
+        else:
+            raise ValueError(f"Unsupported filter type: {kind}")
+        if criterion is not None:
+            criteria.append(criterion)
+    return criteria
+
+
+def _text_filter(field: FieldDefinition, item: RecordFilter):
+    if item.operator not in (None, "contains"):
+        raise ValueError(f"Unsupported text filter operator for {field.display_name}.")
+    value = "" if item.value is None else str(item.value).strip()
+    if not value:
+        return None
+    return exists(
+        select(RecordValue.id).where(
+            RecordValue.record_id == Record.id,
+            RecordValue.field_definition_id == field.id,
+            RecordValue.text_value.is_not(None),
+            RecordValue.text_value.ilike(f"%{_escape_like(value)}%", escape="\\"),
+        )
+    )
+
+
+def _number_filter(field: FieldDefinition, item: RecordFilter):
+    minimum = _parse_optional_decimal(item.minimum, field.display_name, "minimum")
+    maximum = _parse_optional_decimal(item.maximum, field.display_name, "maximum")
+    if minimum is None and maximum is None:
+        return None
+    if minimum is not None and maximum is not None and minimum > maximum:
+        raise ValueError(f"Minimum cannot be greater than maximum for {field.display_name}.")
+    conditions = [
+        RecordValue.record_id == Record.id,
+        RecordValue.field_definition_id == field.id,
+        RecordValue.number_value.is_not(None),
+    ]
+    if minimum is not None:
+        conditions.append(RecordValue.number_value >= minimum)
+    if maximum is not None:
+        conditions.append(RecordValue.number_value <= maximum)
+    return exists(select(RecordValue.id).where(*conditions))
+
+
+def _category_filter(field: FieldDefinition, item: RecordFilter):
+    if not item.values:
+        return None
+    allowed = {option.option_value: option.id for option in field.options if option.is_active}
+    unknown = [value for value in item.values if value not in allowed]
+    if unknown:
+        raise ValueError(f"Invalid category option for {field.display_name}.")
+    option_ids = [allowed[value] for value in item.values]
+    return exists(
+        select(RecordValue.id).where(
+            RecordValue.record_id == Record.id,
+            RecordValue.field_definition_id == field.id,
+            RecordValue.single_option_id.in_(option_ids),
+        )
+    )
+
+
+def _boolean_filter(field: FieldDefinition, item: RecordFilter):
+    if item.value is None or item.value == "":
+        return None
+    if not isinstance(item.value, bool):
+        raise ValueError(f"Boolean filter for {field.display_name} must be true or false.")
+    return exists(
+        select(RecordValue.id).where(
+            RecordValue.record_id == Record.id,
+            RecordValue.field_definition_id == field.id,
+            RecordValue.boolean_value.is_(item.value),
+        )
+    )
+
+
+def _parse_optional_decimal(value: str | None, display_name: str, label: str) -> Decimal | None:
+    if value is None or str(value).strip() == "":
+        return None
+    try:
+        return Decimal(str(value).strip())
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid {label} number for {display_name}.") from exc
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def list_deleted_records(

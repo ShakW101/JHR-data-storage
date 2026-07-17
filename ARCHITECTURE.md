@@ -11,6 +11,8 @@ The application is metadata-driven. Generic code understands five user-facing st
 5. Values are stored in typed EAV tables.
 6. Actual changes are written to `record_change_log`.
 
+Records-page filters follow the same metadata boundary. React offers filters for active Text, Number, Category, and True/False fields from `/metadata/fields`; Date fields are not shown until a dedicated date-range UI exists. FastAPI validates each submitted filter against current metadata and applies server-side SQL filters with AND across fields and OR within selected Category options.
+
 Metadata administration has its own audit stream in `metadata_change_log`. Group, field, and category changes are audited independently from record changes so deleted metadata can still be identified after the original row is gone.
 
 Descriptions are required on field groups, field definitions, and field options. They are treated as semantic research context for future extraction workflows, not as validation rules or prompts. The `/metadata/description-status` endpoint reports active metadata with missing descriptions or `TODO:` placeholders so the UI can flag items needing review before any future AI extraction feature is enabled.
