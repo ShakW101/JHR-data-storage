@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Alert, Box, Button, Divider, Stack, Typography } from "@mui/material";
 import SaveIcon from "@mui/icons-material/Save";
@@ -12,6 +12,10 @@ interface Props {
   fields: FieldDefinition[];
   initialValues?: Record<string, unknown>;
   onSubmit: (values: FieldValueInput[]) => Promise<void>;
+  formId?: string;
+  showSubmitButton?: boolean;
+  submitLabel?: string;
+  onDirtyChange?: (isDirty: boolean) => void;
 }
 
 export interface ApplyFieldValuesResult {
@@ -27,7 +31,7 @@ export interface DynamicRecordFormHandle {
 }
 
 export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(function DynamicRecordForm(
-  { fields, initialValues = {}, onSubmit },
+  { fields, initialValues = {}, onSubmit, formId, showSubmitButton = true, submitLabel = "Save", onDirtyChange },
   ref,
 ) {
   const [apiErrors, setApiErrors] = useState<Record<string, string>>({});
@@ -43,6 +47,10 @@ export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(func
 
   const { control, handleSubmit, formState, getValues, setValue } = useForm<Record<string, unknown>>({ defaultValues, values: defaultValues });
   const groups = groupFields(fields.filter((field) => field.is_active));
+
+  useEffect(() => {
+    onDirtyChange?.(formState.isDirty);
+  }, [formState.isDirty, onDirtyChange]);
 
   useImperativeHandle(
     ref,
@@ -87,7 +95,7 @@ export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(func
   }
 
   return (
-    <Box component="form" onSubmit={handleSubmit(submit)}>
+    <Box component="form" id={formId} onSubmit={handleSubmit(submit)}>
       <Stack spacing={3}>
         {groups.map((group) => (
           <Stack key={group.key} spacing={2}>
@@ -107,11 +115,13 @@ export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(func
           </Stack>
         ))}
         {Object.keys(apiErrors).length > 0 && <Alert severity="error">Some values need attention before saving.</Alert>}
-        <Box>
-          <Button type="submit" variant="contained" startIcon={<SaveIcon />} disabled={formState.isSubmitting}>
-            Save
-          </Button>
-        </Box>
+        {showSubmitButton && (
+          <Box>
+            <Button type="submit" variant="contained" startIcon={<SaveIcon />} disabled={formState.isSubmitting}>
+              {submitLabel}
+            </Button>
+          </Box>
+        )}
       </Stack>
     </Box>
   );

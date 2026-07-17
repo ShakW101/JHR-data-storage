@@ -12,8 +12,12 @@ vi.mock("../api/client", () => ({
     records: vi.fn(),
     deletedRecords: vi.fn(),
     deletedRecord: vi.fn(),
+    record: vi.fn(),
+    updateRecord: vi.fn(),
     restoreRecord: vi.fn(),
     softDeleteRecord: vi.fn(),
+    storePdf: vi.fn(),
+    clearPdf: vi.fn(),
     permanentlyDeleteRecord: vi.fn(),
     permanentlyDeleteAllDeletedRecords: vi.fn(),
     openPdfSystem: vi.fn(),
@@ -53,7 +57,7 @@ const records = [
     is_deleted: false,
     created_at: "2026-07-16T10:00:00Z",
     updated_at: "2026-07-16T10:00:00Z",
-    values: { age: "30" },
+    values: { year: "2020", age: "30", sex: "Male" },
   },
   {
     id: "record-43",
@@ -62,9 +66,107 @@ const records = [
     is_deleted: false,
     created_at: "2026-07-16T10:00:00Z",
     updated_at: "2026-07-16T10:00:00Z",
-    values: { age: "40" },
+    values: { year: "2021", age: "40", sex: "Female" },
   },
 ];
+
+const fieldDefinitions = [
+  {
+    id: "field-year",
+    field_key: "year",
+    display_name: "Year",
+    description: "Publication year.",
+    field_type_id: "type-text",
+    field_type: {
+      id: "type-text",
+      type_key: "text",
+      display_name: "Text",
+      storage_kind: "text" as const,
+      supports_options: false,
+      supports_min_max: false,
+      supports_decimal_places: false,
+      supports_multiple_values: false,
+      is_active: true,
+    },
+    field_group_id: "group-general",
+    field_group: { id: "group-general", group_key: "general", display_name: "General", description: "General.", display_order: 20, is_active: true, field_count: 1 },
+    is_required: false,
+    allow_null: true,
+    is_active: true,
+    display_order: 1,
+    is_unique: false,
+    show_in_table: true,
+    is_searchable: true,
+    is_filterable: true,
+    options: [],
+  },
+  {
+    id: "field-age",
+    field_key: "age",
+    display_name: "Age",
+    description: "Age description.",
+    field_type_id: "type-number",
+    field_type: {
+      id: "type-number",
+      type_key: "number",
+      display_name: "Number",
+      storage_kind: "number" as const,
+      supports_options: false,
+      supports_min_max: true,
+      supports_decimal_places: true,
+      supports_multiple_values: false,
+      is_active: true,
+    },
+    field_group_id: "group-demo",
+    field_group: { id: "group-demo", group_key: "patient_demographics", display_name: "Patient Demographics", description: "Demographics.", display_order: 10, is_active: true, field_count: 2 },
+    is_required: false,
+    allow_null: true,
+    is_active: true,
+    display_order: 1,
+    is_unique: false,
+    show_in_table: true,
+    is_searchable: true,
+    is_filterable: true,
+    options: [],
+  },
+  {
+    id: "field-sex",
+    field_key: "sex",
+    display_name: "Sex",
+    description: "Sex description.",
+    field_type_id: "type-category",
+    field_type: {
+      id: "type-category",
+      type_key: "category",
+      display_name: "Category",
+      storage_kind: "category" as const,
+      supports_options: true,
+      supports_min_max: false,
+      supports_decimal_places: false,
+      supports_multiple_values: false,
+      is_active: true,
+    },
+    field_group_id: "group-demo",
+    field_group: { id: "group-demo", group_key: "patient_demographics", display_name: "Patient Demographics", description: "Demographics.", display_order: 10, is_active: true, field_count: 2 },
+    is_required: false,
+    allow_null: true,
+    is_active: true,
+    display_order: 2,
+    is_unique: false,
+    show_in_table: true,
+    is_searchable: true,
+    is_filterable: true,
+    options: [
+      { id: "opt-male", field_definition_id: "field-sex", option_value: "Male", display_label: "Male", description: "Male.", display_order: 1, is_active: true },
+      { id: "opt-female", field_definition_id: "field-sex", option_value: "Female", display_label: "Female", description: "Female.", display_order: 2, is_active: true },
+    ],
+  },
+];
+
+const recordDetails = {
+  "record-42": { ...records[0], version: 1 },
+  "record-43": { ...records[1], version: 1 },
+};
 
 const deletedRecord = {
   id: "deleted-42",
@@ -93,15 +195,25 @@ beforeEach(() => {
   vi.mocked(api.records).mockReset();
   vi.mocked(api.deletedRecords).mockReset();
   vi.mocked(api.deletedRecord).mockReset();
+  vi.mocked(api.record).mockReset();
+  vi.mocked(api.updateRecord).mockReset();
   vi.mocked(api.restoreRecord).mockReset();
   vi.mocked(api.extractionPrompt).mockReset();
   vi.mocked(api.softDeleteRecord).mockReset();
+  vi.mocked(api.storePdf).mockReset();
+  vi.mocked(api.clearPdf).mockReset();
   vi.mocked(api.permanentlyDeleteRecord).mockReset();
   vi.mocked(api.permanentlyDeleteAllDeletedRecords).mockReset();
-  vi.mocked(api.fields).mockResolvedValue([]);
+  vi.mocked(api.fields).mockResolvedValue(fieldDefinitions);
   vi.mocked(api.records).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 25 });
   vi.mocked(api.deletedRecords).mockResolvedValue({ items: [], total: 0, page: 1, page_size: 10 });
   vi.mocked(api.deletedRecord).mockResolvedValue(deletedDetail);
+  vi.mocked(api.record).mockImplementation((id: string) => Promise.resolve(recordDetails[id as keyof typeof recordDetails]));
+  vi.mocked(api.updateRecord).mockImplementation((id: string, values) => {
+    const base = recordDetails[id as keyof typeof recordDetails];
+    const nextValues = Object.fromEntries(values.map((item) => [item.field_key, item.value]));
+    return Promise.resolve({ ...base, values: nextValues, version: base.version + 1 });
+  });
   vi.mocked(api.restoreRecord).mockResolvedValue({ ...deletedDetail, is_deleted: false, deleted_at: null, version: 3 });
   vi.mocked(api.extractionPrompt).mockResolvedValue(generatedPrompt);
   vi.mocked(api.softDeleteRecord).mockResolvedValue({ ...records[0], is_deleted: true, deleted_at: "2026-07-16T11:00:00Z", version: 2 });
@@ -233,6 +345,136 @@ describe("RecordsPage Deleted Records workflow", () => {
     expect(screen.getByText(/all 1 deleted records/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Delete All Permanently" }));
     await waitFor(() => expect(api.permanentlyDeleteAllDeletedRecords).toHaveBeenCalled());
+  });
+});
+
+describe("RecordsPage master-detail workspace", () => {
+  beforeEach(() => {
+    vi.mocked(api.records).mockResolvedValue({ items: records, total: records.length, page: 1, page_size: 25 });
+  });
+
+  it("opens View inside a split-screen workspace with a condensed table", async () => {
+    renderRecords();
+
+    expect(await screen.findByText("Create Record")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
+
+    expect(await screen.findByRole("region", { name: "Selected record details" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Condensed records table" })).toBeInTheDocument();
+    expect(screen.getByText("ID")).toBeInTheDocument();
+    expect(screen.getByText("Year")).toBeInTheDocument();
+    expect(screen.getByText("Age")).toBeInTheDocument();
+    expect(screen.getByText("Sex")).toBeInTheDocument();
+    expect(screen.queryByText("Create Record")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Deleted Records" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Export CSV")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit record JHR-0042" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete record JHR-0042" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "View record JHR-0042" })).toBeInTheDocument();
+    expect(screen.getByText("JHR-0042")).toBeInTheDocument();
+    expect(screen.getByText("(selected)")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Back to Records" })).toBeInTheDocument();
+    expect(api.record).toHaveBeenCalledWith("record-42");
+  });
+
+  it("restores the full table and toolbar when Back to Records is clicked", async () => {
+    renderRecords();
+
+    fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "JHR" } });
+    fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Back to Records" }));
+
+    expect(await screen.findByText("Create Record")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Deleted Records" })).toBeInTheDocument();
+    expect(screen.getByText("Export CSV")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit record JHR-0042" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete record JHR-0042" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Search")).toHaveValue("JHR");
+  });
+
+  it("opens Edit inside the right panel, saves, and returns to View mode", async () => {
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit record JHR-0042" }));
+
+    expect(await screen.findByRole("region", { name: "Edit selected record" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Back to Records" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+
+    const ageInput = screen.getByLabelText("Age") as HTMLInputElement;
+    fireEvent.change(ageInput, { target: { value: "40" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(api.updateRecord).toHaveBeenCalledTimes(1));
+    expect(api.updateRecord).toHaveBeenCalledWith(
+      "record-42",
+      expect.arrayContaining([expect.objectContaining({ field_key: "age", value: "40" })]),
+      1,
+    );
+    expect(await screen.findByText("Record saved successfully.")).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Selected record details" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to Records" })).toBeInTheDocument();
+  });
+
+  it("confirms dirty Cancel and commits no changes when discarded", async () => {
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit record JHR-0042" }));
+    fireEvent.change(await screen.findByLabelText("Age"), { target: { value: "41" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.getByRole("dialog", { name: "Discard unsaved changes?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep Editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard unsaved changes?" })).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Age")).toHaveValue("41");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard Changes" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard unsaved changes?" })).not.toBeInTheDocument());
+    expect(api.updateRecord).not.toHaveBeenCalled();
+    expect(screen.getByRole("region", { name: "Selected record details" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Back to Records" })).toBeInTheDocument();
+  });
+
+  it("guards switching records while dirty editing", async () => {
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit record JHR-0042" }));
+    fireEvent.change(await screen.findByLabelText("Age"), { target: { value: "45" } });
+    fireEvent.click(screen.getByRole("button", { name: "View record JHR-0043" }));
+
+    expect(screen.getByRole("dialog", { name: "You have unsaved changes." })).toBeInTheDocument();
+    expect(api.record).not.toHaveBeenCalledWith("record-43");
+    fireEvent.click(screen.getByRole("button", { name: "Keep Editing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "You have unsaved changes." })).not.toBeInTheDocument());
+    expect(screen.getByLabelText("Age")).toHaveValue("45");
+    expect(screen.getByRole("region", { name: "Edit selected record" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "View record JHR-0043" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and Open" }));
+
+    await waitFor(() => expect(api.record).toHaveBeenCalledWith("record-43"));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "You have unsaved changes." })).not.toBeInTheDocument());
+    expect(api.updateRecord).not.toHaveBeenCalled();
+    expect(await screen.findByRole("heading", { name: "JHR-0043" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Selected record details" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Back to Records" })).toBeInTheDocument();
+  });
+
+  it("uses panel delete confirmation and closes the split workspace after deletion", async () => {
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(screen.getByRole("dialog", { name: "Delete record?" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete record" }));
+
+    await waitFor(() => expect(api.softDeleteRecord).toHaveBeenCalledWith("record-42"));
+    expect(await screen.findByText("Record JHR-0042 removed from active records.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Selected record details" })).not.toBeInTheDocument();
+    expect(screen.getByText("Create Record")).toBeInTheDocument();
   });
 });
 

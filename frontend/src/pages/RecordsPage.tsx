@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -8,6 +8,7 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  DialogContentText,
   DialogTitle,
   IconButton,
   LinearProgress,
@@ -33,14 +34,19 @@ import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import { api } from "../api/client";
 import { DeletedRecordsDialog } from "../components/DeletedRecordsDialog";
 import { RecordDeleteConfirmDialog } from "../components/RecordDeleteConfirmDialog";
+import { RecordWorkspacePanel, type RecordPanelMode } from "../components/RecordWorkspacePanel";
 import { useFields } from "../api/queries";
 import { formatValue } from "../dynamic-fields/valueFormatting";
+import type { FieldDefinition } from "../types/metadata";
 import type { GeneratedExtractionPrompt, RecordListItem } from "../types/records";
 
 export function RecordsPage() {
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
+  const { id: routeRecordId } = useParams();
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const lastScrollTopRef = useRef(0);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [search, setSearch] = useState("");
@@ -51,7 +57,12 @@ export function RecordsPage() {
   const [pendingDeleteRecord, setPendingDeleteRecord] = useState<RecordListItem | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletedDialogOpen, setDeletedDialogOpen] = useState(false);
+  const [selectedRecordId, setSelectedRecordId] = useState<string | null>(null);
+  const [panelMode, setPanelMode] = useState<RecordPanelMode>("view");
+  const [isRecordEditDirty, setIsRecordEditDirty] = useState(false);
+  const [pendingOpenRecord, setPendingOpenRecord] = useState<{ id: string; identifier: string } | null>(null);
   const fieldsQuery = useFields(true);
+  const isSplitMode = Boolean(selectedRecordId);
 
   useEffect(() => {
     const state = location.state as { message?: unknown } | null;
@@ -59,6 +70,20 @@ export function RecordsPage() {
     setMessage(String(state.message));
     navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
   }, [location.pathname, location.search, location.state, navigate]);
+
+  useEffect(() => {
+    if (!routeRecordId) return;
+    setSelectedRecordId(routeRecordId);
+    setPanelMode(location.pathname.endsWith("/edit") ? "edit" : "view");
+  }, [location.pathname, routeRecordId]);
+
+  useEffect(() => {
+    if (!isSplitMode) {
+      window.requestAnimationFrame(() => {
+        if (tableScrollRef.current) tableScrollRef.current.scrollTop = lastScrollTopRef.current;
+      });
+    }
+  }, [isSplitMode]);
 
   const recordsQuery = useQuery({
     queryKey: ["records", page, pageSize, search],
@@ -112,6 +137,42 @@ export function RecordsPage() {
     () => (fieldsQuery.data ?? []).filter((field) => field.is_active && field.show_in_table),
     [fieldsQuery.data],
   );
+  const summaryFields = useMemo(() => {
+    const fields = fieldsQuery.data ?? [];
+    return {
+      year: fields.find((field) => field.field_key === "year"),
+      age: fields.find((field) => field.field_key === "age"),
+      sex: fields.find((field) => field.field_key === "sex"),
+    };
+  }, [fieldsQuery.data]);
+
+  function openRecord(record: RecordListItem, mode: RecordPanelMode) {
+    lastScrollTopRef.current = tableScrollRef.current?.scrollTop ?? lastScrollTopRef.current;
+    if (panelMode === "edit" && isRecordEditDirty && mode === "view") {
+      setPendingOpenRecord({ id: record.id, identifier: record.record_identifier });
+      return;
+    }
+    setSelectedRecordId(record.id);
+    setPanelMode(mode);
+    setIsRecordEditDirty(false);
+    if (routeRecordId) navigate("/records", { replace: true });
+  }
+
+  function closePanel() {
+    setSelectedRecordId(null);
+    setIsRecordEditDirty(false);
+    setPendingOpenRecord(null);
+    if (routeRecordId) navigate("/records", { replace: true });
+  }
+
+  function discardAndOpenPendingRecord() {
+    if (!pendingOpenRecord) return;
+    setSelectedRecordId(pendingOpenRecord.id);
+    setPanelMode("view");
+    setIsRecordEditDirty(false);
+    setPendingOpenRecord(null);
+    if (routeRecordId) navigate("/records", { replace: true });
+  }
 
   return (
     <Stack spacing={2}>
@@ -119,29 +180,33 @@ export function RecordsPage() {
         <Typography variant="h5" sx={{ flexGrow: 1 }}>
           Research Records
         </Typography>
-        <Button component={RouterLink} to="/records/new" variant="contained" startIcon={<AddIcon />}>
-          Create Record
-        </Button>
-        <Button startIcon={<DeleteForeverIcon />} onClick={() => setDeletedDialogOpen(true)}>
-          Deleted Records
-        </Button>
-        <Button href={api.exportCsvUrl()} startIcon={<DownloadIcon />}>
-          Export CSV
-        </Button>
-        <Tooltip title="Generate the current AI extraction prompt and copy it to the clipboard.">
-          <span>
-            <Button
-              startIcon={<ContentCopyIcon />}
-              disabled={promptMutation.isPending || previewMutation.isPending}
-              onClick={() => promptMutation.mutate()}
-            >
-              {promptMutation.isPending ? "Preparing prompt..." : "Copy AI Prompt"}
+        {!isSplitMode && (
+          <>
+            <Button component={RouterLink} to="/records/new" variant="contained" startIcon={<AddIcon />}>
+              Create Record
             </Button>
-          </span>
-        </Tooltip>
-        <Button disabled={promptMutation.isPending || previewMutation.isPending} onClick={() => previewMutation.mutate()}>
-          Preview AI Prompt
-        </Button>
+            <Button startIcon={<DeleteForeverIcon />} onClick={() => setDeletedDialogOpen(true)}>
+              Deleted Records
+            </Button>
+            <Button href={api.exportCsvUrl()} startIcon={<DownloadIcon />}>
+              Export CSV
+            </Button>
+            <Tooltip title="Generate the current AI extraction prompt and copy it to the clipboard.">
+              <span>
+                <Button
+                  startIcon={<ContentCopyIcon />}
+                  disabled={promptMutation.isPending || previewMutation.isPending}
+                  onClick={() => promptMutation.mutate()}
+                >
+                  {promptMutation.isPending ? "Preparing prompt..." : "Copy AI Prompt"}
+                </Button>
+              </span>
+            </Tooltip>
+            <Button disabled={promptMutation.isPending || previewMutation.isPending} onClick={() => previewMutation.mutate()}>
+              Preview AI Prompt
+            </Button>
+          </>
+        )}
       </Stack>
       <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
         <TextField label="Search" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ maxWidth: 420 }} fullWidth />
@@ -150,53 +215,68 @@ export function RecordsPage() {
       {recordsQuery.error && <Alert severity="error">Records could not be loaded.</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
       {promptError && <Alert severity="error">{promptError}</Alert>}
-      <Box sx={{ overflowX: "auto", bgcolor: "background.paper", border: "1px solid", borderColor: "divider" }}>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell>Identifier</TableCell>
-              <TableCell>PDF</TableCell>
-              {tableFields.map((field) => (
-                <TableCell key={field.id}>{field.display_name}</TableCell>
-              ))}
-              <TableCell align="right">Actions</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {recordsQuery.data?.items.map((record) => (
-              <TableRow key={record.id}>
-                <TableCell>{record.record_identifier}</TableCell>
-                <TableCell>{record.pdf_status.status === "available" ? "Available" : record.pdf_status.status === "missing" ? "Missing" : ""}</TableCell>
-                {tableFields.map((field) => (
-                  <TableCell key={field.id}>{formatValue(field, record.values[field.field_key])}</TableCell>
-                ))}
-                <TableCell align="right">
-                  <Tooltip title="View">
-                    <IconButton aria-label={`View record ${record.record_identifier}`} component={RouterLink} to={`/records/${record.id}`}>
-                      <VisibilityIcon />
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title="Edit">
-                    <IconButton aria-label={`Edit record ${record.record_identifier}`} component={RouterLink} to={`/records/${record.id}/edit`}>
-                      <EditIcon />
-                    </IconButton>
-                  </Tooltip>
-                  <Tooltip title="Delete">
-                    <IconButton
-                      aria-label={`Delete record ${record.record_identifier}`}
-                      onClick={() => {
-                        setDeleteError(null);
-                        setPendingDeleteRecord(record);
-                      }}
-                    >
-                      <DeleteOutlineIcon />
-                    </IconButton>
-                  </Tooltip>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: isSplitMode ? { xs: "1fr", lg: "minmax(260px, 1fr) minmax(0, 3fr)" } : "1fr",
+          gap: 2,
+          alignItems: "start",
+        }}
+      >
+        <Box
+          ref={tableScrollRef}
+          onScroll={(event) => {
+            lastScrollTopRef.current = event.currentTarget.scrollTop;
+          }}
+          component="section"
+          aria-label={isSplitMode ? "Condensed records list" : "Records list"}
+          sx={{
+            overflowX: "auto",
+            bgcolor: "background.paper",
+            border: "1px solid",
+            borderColor: "divider",
+            maxHeight: isSplitMode ? { lg: "calc(100vh - 210px)" } : undefined,
+            overflowY: isSplitMode ? "auto" : undefined,
+          }}
+        >
+          {isSplitMode ? (
+            <CondensedRecordsTable
+              records={recordsQuery.data?.items ?? []}
+              selectedRecordId={selectedRecordId}
+              summaryFields={summaryFields}
+              onView={(record) => openRecord(record, "view")}
+            />
+          ) : (
+            <FullRecordsTable
+              records={recordsQuery.data?.items ?? []}
+              tableFields={tableFields}
+              onView={(record) => openRecord(record, "view")}
+              onEdit={(record) => openRecord(record, "edit")}
+              onDelete={(record) => {
+                setDeleteError(null);
+                setPendingDeleteRecord(record);
+              }}
+            />
+          )}
+        </Box>
+        {selectedRecordId && (
+          <RecordWorkspacePanel
+            recordId={selectedRecordId}
+            mode={panelMode}
+            onModeChange={setPanelMode}
+            onBack={closePanel}
+            onDirtyChange={setIsRecordEditDirty}
+            onSaved={(text) => {
+              setMessage(text);
+              queryClient.invalidateQueries({ queryKey: ["records"] });
+            }}
+            onDeleted={(text) => {
+              setMessage(text);
+              closePanel();
+              queryClient.invalidateQueries({ queryKey: ["records"] });
+            }}
+          />
+        )}
       </Box>
       <TablePagination
         component="div"
@@ -243,8 +323,169 @@ export function RecordsPage() {
           queryClient.invalidateQueries({ queryKey: ["records"] });
         }}
       />
+      <DiscardOpenRecordDialog
+        open={Boolean(pendingOpenRecord)}
+        recordIdentifier={pendingOpenRecord?.identifier}
+        onKeepEditing={() => setPendingOpenRecord(null)}
+        onDiscard={discardAndOpenPendingRecord}
+      />
     </Stack>
   );
+}
+
+function FullRecordsTable({
+  records,
+  tableFields,
+  onView,
+  onEdit,
+  onDelete,
+}: {
+  records: RecordListItem[];
+  tableFields: FieldDefinition[];
+  onView: (record: RecordListItem) => void;
+  onEdit: (record: RecordListItem) => void;
+  onDelete: (record: RecordListItem) => void;
+}) {
+  return (
+    <Table size="small">
+      <TableHead>
+        <TableRow>
+          <TableCell>Identifier</TableCell>
+          <TableCell>PDF</TableCell>
+          {tableFields.map((field) => (
+            <TableCell key={field.id}>{field.display_name}</TableCell>
+          ))}
+          <TableCell align="right">Actions</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {records.map((record) => (
+          <TableRow key={record.id}>
+            <TableCell>{record.record_identifier}</TableCell>
+            <TableCell>{record.pdf_status.status === "available" ? "Available" : record.pdf_status.status === "missing" ? "Missing" : ""}</TableCell>
+            {tableFields.map((field) => (
+              <TableCell key={field.id}>{formatValue(field, record.values[field.field_key])}</TableCell>
+            ))}
+            <TableCell align="right">
+              <Tooltip title="View">
+                <IconButton aria-label={`View record ${record.record_identifier}`} onClick={() => onView(record)}>
+                  <VisibilityIcon />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Edit">
+                <IconButton aria-label={`Edit record ${record.record_identifier}`} onClick={() => onEdit(record)}>
+                  <EditIcon />
+                </IconButton>
+              </Tooltip>
+              <Tooltip title="Delete">
+                <IconButton aria-label={`Delete record ${record.record_identifier}`} onClick={() => onDelete(record)}>
+                  <DeleteOutlineIcon />
+                </IconButton>
+              </Tooltip>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function CondensedRecordsTable({
+  records,
+  selectedRecordId,
+  summaryFields,
+  onView,
+}: {
+  records: RecordListItem[];
+  selectedRecordId: string | null;
+  summaryFields: { year?: FieldDefinition; age?: FieldDefinition; sex?: FieldDefinition };
+  onView: (record: RecordListItem) => void;
+}) {
+  return (
+    <Table size="small" aria-label="Condensed records table">
+      <TableHead>
+        <TableRow>
+          <TableCell>ID</TableCell>
+          <TableCell>Year</TableCell>
+          <TableCell>Age</TableCell>
+          <TableCell>Sex</TableCell>
+          <TableCell align="right">View</TableCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {records.map((record) => {
+          const selected = record.id === selectedRecordId;
+          return (
+            <TableRow
+              key={record.id}
+              selected={selected}
+              aria-selected={selected}
+              sx={{
+                borderLeft: selected ? "4px solid" : "4px solid transparent",
+                borderLeftColor: selected ? "primary.main" : "transparent",
+                "& td:first-of-type": { fontWeight: selected ? 700 : 400 },
+              }}
+            >
+              <TableCell>
+                {record.record_identifier}
+                {selected && (
+                  <Box component="span" sx={{ ml: 0.5 }}>
+                    (selected)
+                  </Box>
+                )}
+              </TableCell>
+              <TableCell>{formatSummary(summaryFields.year, record.values.year)}</TableCell>
+              <TableCell>{formatSummary(summaryFields.age, record.values.age)}</TableCell>
+              <TableCell>{formatSummary(summaryFields.sex, record.values.sex)}</TableCell>
+              <TableCell align="right">
+                <Tooltip title="View">
+                  <IconButton aria-label={`View record ${record.record_identifier}`} onClick={() => onView(record)}>
+                    <VisibilityIcon />
+                  </IconButton>
+                </Tooltip>
+              </TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
+function DiscardOpenRecordDialog({
+  open,
+  recordIdentifier,
+  onKeepEditing,
+  onDiscard,
+}: {
+  open: boolean;
+  recordIdentifier?: string;
+  onKeepEditing: () => void;
+  onDiscard: () => void;
+}) {
+  return (
+    <Dialog open={open} onClose={onKeepEditing} maxWidth="sm" fullWidth>
+      <DialogTitle>You have unsaved changes.</DialogTitle>
+      <DialogContent>
+        <DialogContentText>
+          Discard them and open {recordIdentifier ? `record ${recordIdentifier}` : "the selected record"}?
+        </DialogContentText>
+      </DialogContent>
+      <DialogActions>
+        <Button autoFocus onClick={onKeepEditing}>
+          Keep Editing
+        </Button>
+        <Button color="warning" variant="contained" onClick={onDiscard}>
+          Discard and Open
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+function formatSummary(field: FieldDefinition | undefined, value: unknown) {
+  if (!field) return value == null ? "" : String(value);
+  return formatValue(field, value);
 }
 
 function PromptPreviewDialog({

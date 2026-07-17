@@ -10,8 +10,6 @@ import { CsvImportPage } from "./pages/CsvImportPage";
 import { FieldGroupsPage } from "./pages/FieldGroupsPage";
 import { FieldsPage } from "./pages/FieldsPage";
 import { RecordCreatePage } from "./pages/RecordCreatePage";
-import { RecordDetailPage } from "./pages/RecordDetailPage";
-import { RecordEditPage } from "./pages/RecordEditPage";
 import { RecordsPage } from "./pages/RecordsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
@@ -45,8 +43,8 @@ export function App() {
           <Route path="/" element={<Navigate to="/records" replace />} />
           <Route path="/records" element={<RecordsPage />} />
           <Route path="/records/new" element={<RecordCreatePage />} />
-          <Route path="/records/:id" element={<RecordDetailPage />} />
-          <Route path="/records/:id/edit" element={<RecordEditPage />} />
+          <Route path="/records/:id" element={<RecordsPage />} />
+          <Route path="/records/:id/edit" element={<RecordsPage />} />
           <Route path="/records/:id/audit" element={<AuditPage />} />
           <Route path="/fields" element={<FieldsPage />} />
           <Route path="/field-groups" element={<FieldGroupsPage />} />

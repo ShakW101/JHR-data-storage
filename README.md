@@ -166,6 +166,16 @@ Deleted records are retained for 30 days from `deleted_at`. Cleanup runs at back
 
 See [DELETED_RECORDS.md](DELETED_RECORDS.md).
 
+## Records Master-Detail Layout
+
+Opening or editing an active record from the Records page now keeps the user in the Records workspace. The page switches from the normal full-width table into a split layout with a condensed active-record table on the left and the selected record view or edit panel on the right.
+
+In split mode, the left table shows only ID, Year, Age, Sex, and View. Edit, Delete, PDF, and AI actions are hidden from the condensed rows; those actions remain available from the right-side record panel where appropriate. The normal Records toolbar actions return when the user clicks Back to Records from View mode.
+
+Edit mode runs inside the right panel with explicit Save and Cancel actions. Dirty edits are protected when cancelling or switching to another record.
+
+See [RECORDS_MASTER_DETAIL_LAYOUT.md](RECORDS_MASTER_DETAIL_LAYOUT.md).
+
 ## Adding Fields
 
 Use the Fields screen to create a new metadata row. Choose one of the five user-facing field types: Text, Number, Date, Category, or True/False.
