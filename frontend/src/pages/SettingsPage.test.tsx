@@ -4,13 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { SettingsPage } from "./SettingsPage";
-import type { AIPromptCustomInstructions, OpenAIStatus, PdfStorageSettings } from "../types/records";
+import type { AIPromptCustomInstructions, CsvBackupSettings, OpenAIStatus, PdfStorageSettings } from "../types/records";
 
 vi.mock("../api/client", () => ({
   api: {
     pdfStorageSettings: vi.fn(),
     updatePdfStorageSettings: vi.fn(),
     testPdfStorageSettings: vi.fn(),
+    csvBackupSettings: vi.fn(),
+    updateCsvBackupSettings: vi.fn(),
+    testCsvBackupSettings: vi.fn(),
+    runCsvBackup: vi.fn(),
     openAIStatus: vi.fn(),
     saveOpenAIKey: vi.fn(),
     removeOpenAIKey: vi.fn(),
@@ -33,6 +37,19 @@ const pdfStorage: PdfStorageSettings = {
   message: "PDF storage is ready.",
   stored_pdf_count: 0,
   can_write: true,
+};
+
+const csvBackupSettings: CsvBackupSettings = {
+  backup_directory: "D:\\Lepto Research Backups",
+  backup_frequency: "never",
+  frequency_options: {
+    never: "Never",
+    daily: "Daily",
+    every_3_days: "Every 3 days",
+    weekly: "Weekly",
+    monthly: "Monthly",
+  },
+  last_successful_backup_at: null,
 };
 
 const notConfigured: OpenAIStatus = {
@@ -64,6 +81,7 @@ const customInstructions: AIPromptCustomInstructions = {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.pdfStorageSettings).mockResolvedValue(pdfStorage);
+  vi.mocked(api.csvBackupSettings).mockResolvedValue(csvBackupSettings);
   vi.mocked(api.openAIStatus).mockResolvedValue(notConfigured);
   vi.mocked(api.aiPromptCustomInstructions).mockResolvedValue(customInstructions);
   localStorage.clear();
@@ -226,5 +244,52 @@ describe("SettingsPage OpenAI configuration", () => {
     fireEvent.change(await screen.findByLabelText("Custom instructions"), { target: { value: "123456" } });
 
     expect(screen.getByRole("button", { name: "Save instructions" })).toBeDisabled();
+  });
+
+  it("shows CSV backup settings with Never initially and runs a manual backup", async () => {
+    vi.mocked(api.runCsvBackup).mockResolvedValue({
+      filename: "jhr_records_backup_2026-07-17_18-45-30.csv",
+      path: "D:\\Lepto Research Backups\\jhr_records_backup_2026-07-17_18-45-30.csv",
+      destination_folder: "D:\\Lepto Research Backups",
+      created_at: "2026-07-17T18:45:30Z",
+      record_count: 2,
+      field_count: 3,
+      trigger_type: "manual",
+      settings: {
+        ...csvBackupSettings,
+        last_successful_backup_at: "2026-07-17T18:45:30Z",
+      },
+    });
+    renderSettings();
+
+    expect(await screen.findByText("CSV Backups")).toBeInTheDocument();
+    expect(screen.getByText("Last backup: Never")).toBeInTheDocument();
+    expect(screen.getByLabelText("Automatic backup frequency")).toHaveTextContent("Never");
+
+    fireEvent.click(screen.getByRole("button", { name: "Back Up Now" }));
+
+    await waitFor(() => expect(api.runCsvBackup).toHaveBeenCalled());
+    expect(await screen.findByText(/Backup created successfully/i)).toBeInTheDocument();
+    expect(screen.getByText(/jhr_records_backup_2026-07-17_18-45-30.csv/i)).toBeInTheDocument();
+  });
+
+  it("persists the chosen CSV backup folder and frequency", async () => {
+    vi.mocked(api.updateCsvBackupSettings).mockResolvedValue({
+      ...csvBackupSettings,
+      backup_directory: "D:\\Other Backups",
+      backup_frequency: "weekly",
+    });
+    renderSettings();
+
+    fireEvent.change(await screen.findByLabelText("Backup location"), { target: { value: "D:\\Other Backups" } });
+    fireEvent.change(screen.getByLabelText("Automatic backup frequency"), { target: { value: "weekly" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save backup settings" }));
+
+    await waitFor(() =>
+      expect(api.updateCsvBackupSettings).toHaveBeenCalledWith({
+        backup_directory: "D:\\Other Backups",
+        backup_frequency: "weekly",
+      }),
+    );
   });
 });

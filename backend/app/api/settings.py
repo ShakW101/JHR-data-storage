@@ -9,6 +9,11 @@ from app.integrations.openai.service import OpenAISettingsService
 from app.schemas.settings import (
     AIPromptCustomInstructionsRead,
     AIPromptCustomInstructionsUpdate,
+    CsvBackupRunResult,
+    CsvBackupSettingsRead,
+    CsvBackupSettingsUpdate,
+    CsvBackupTestRequest,
+    CsvBackupTestResult,
     OpenAIKeySaveRequest,
     OpenAIStatusRead,
     OpenAITestResult,
@@ -17,7 +22,7 @@ from app.schemas.settings import (
     PdfStorageTestRequest,
     PdfStorageTestResult,
 )
-from app.services import pdf_storage_service
+from app.services import csv_backup_service, pdf_storage_service
 
 router = APIRouter(prefix="/settings", tags=["settings"])
 openai_settings_service = OpenAISettingsService()
@@ -49,6 +54,54 @@ def update_pdf_storage(payload: PdfStorageSettingsUpdate, db: Session = Depends(
 @router.post("/pdf-storage/test", response_model=PdfStorageTestResult)
 def test_pdf_storage(payload: PdfStorageTestRequest):
     return pdf_storage_service.validate_storage_directory(payload.pdf_storage_directory, create=True)
+
+
+@router.get("/csv-backup", response_model=CsvBackupSettingsRead)
+def get_csv_backup_settings(db: Session = Depends(get_db)):
+    settings = csv_backup_service.csv_backup_service.get_settings(db)
+    return _csv_backup_settings_response(settings)
+
+
+@router.put("/csv-backup", response_model=CsvBackupSettingsRead)
+def update_csv_backup_settings(payload: CsvBackupSettingsUpdate, db: Session = Depends(get_db)):
+    try:
+        settings = csv_backup_service.csv_backup_service.update_settings(
+            db,
+            backup_directory=payload.backup_directory,
+            backup_frequency=payload.backup_frequency,
+        )
+    except csv_backup_service.CsvBackupError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": exc.code, "message": str(exc)}) from exc
+    return _csv_backup_settings_response(settings)
+
+
+@router.post("/csv-backup/test", response_model=CsvBackupTestResult)
+def test_csv_backup_settings(payload: CsvBackupTestRequest):
+    status, can_write, message, canonical_path = csv_backup_service.csv_backup_service.test_directory(payload.backup_directory)
+    return CsvBackupTestResult(
+        status=status,
+        canonical_path=canonical_path,
+        can_write=can_write,
+        message=message,
+    )
+
+
+@router.post("/csv-backup/run", response_model=CsvBackupRunResult)
+def run_csv_backup_now(db: Session = Depends(get_db)):
+    try:
+        result = csv_backup_service.csv_backup_service.create_manual_backup(db)
+    except csv_backup_service.CsvBackupError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": exc.code, "message": str(exc)}) from exc
+    return CsvBackupRunResult(
+        filename=result.filename,
+        path=result.path,
+        destination_folder=result.destination_folder,
+        created_at=result.created_at,
+        record_count=result.record_count,
+        field_count=result.field_count,
+        trigger_type=result.trigger_type,
+        settings=_csv_backup_settings_response(csv_backup_service.csv_backup_service.get_settings(db)),
+    )
 
 
 @router.get("/openai/status", response_model=OpenAIStatusRead)
@@ -117,4 +170,12 @@ def _custom_instructions_response(result) -> AIPromptCustomInstructionsRead:
         custom_instructions_revision=result.revision,
         custom_instructions_sha256=result.sha256,
         prompt_regeneration_required=result.prompt_regeneration_required,
+    )
+
+
+def _csv_backup_settings_response(settings) -> CsvBackupSettingsRead:
+    return CsvBackupSettingsRead(
+        backup_directory=settings.backup_directory,
+        backup_frequency=settings.backup_frequency,
+        last_successful_backup_at=settings.last_successful_backup_at,
     )

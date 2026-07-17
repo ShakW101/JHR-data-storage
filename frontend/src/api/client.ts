@@ -13,6 +13,9 @@ import type {
   AuditLog,
   AIPromptCustomInstructions,
   BulkPermanentDeletionResult,
+  CsvBackupRunResult,
+  CsvBackupSettings,
+  CsvBackupTestResult,
   DeletedRecordListResponse,
   GeneratedExtractionPrompt,
   FieldValueInput,
@@ -145,6 +148,12 @@ export const api = {
     request<PdfStorageSettings>("/settings/pdf-storage", { method: "PUT", body: JSON.stringify({ pdf_storage_directory }) }),
   testPdfStorageSettings: (pdf_storage_directory: string) =>
     request<PdfStorageTestResult>("/settings/pdf-storage/test", { method: "POST", body: JSON.stringify({ pdf_storage_directory }) }),
+  csvBackupSettings: () => request<CsvBackupSettings>("/settings/csv-backup"),
+  updateCsvBackupSettings: (payload: { backup_directory?: string; backup_frequency?: string }) =>
+    request<CsvBackupSettings>("/settings/csv-backup", { method: "PUT", body: JSON.stringify(payload) }),
+  testCsvBackupSettings: (backup_directory: string) =>
+    request<CsvBackupTestResult>("/settings/csv-backup/test", { method: "POST", body: JSON.stringify({ backup_directory }) }),
+  runCsvBackup: () => request<CsvBackupRunResult>("/settings/csv-backup/run", { method: "POST" }),
   openAIStatus: () => request<OpenAIStatus>("/settings/openai/status"),
   saveOpenAIKey: (api_key: string) =>
     request<OpenAIStatus>("/settings/openai/api-key", { method: "PUT", body: JSON.stringify({ api_key }) }),

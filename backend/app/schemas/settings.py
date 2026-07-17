@@ -4,6 +4,14 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.ai.prompt_settings_service import AI_CUSTOM_INSTRUCTIONS_MAX_LENGTH
 
+CSV_BACKUP_FREQUENCY_OPTIONS = {
+    "never": "Never",
+    "daily": "Daily",
+    "every_3_days": "Every 3 days",
+    "weekly": "Weekly",
+    "monthly": "Monthly",
+}
+
 
 class PdfStorageSettingsRead(BaseModel):
     pdf_storage_directory: str
@@ -28,6 +36,40 @@ class PdfStorageTestResult(BaseModel):
     canonical_path: str | None = None
     can_write: bool = False
     message: str
+
+
+class CsvBackupSettingsRead(BaseModel):
+    backup_directory: str = r"D:\Lepto Research Backups"
+    backup_frequency: str = "never"
+    frequency_options: dict[str, str] = CSV_BACKUP_FREQUENCY_OPTIONS
+    last_successful_backup_at: datetime | None = None
+
+
+class CsvBackupSettingsUpdate(BaseModel):
+    backup_directory: str | None = Field(default=None, min_length=1)
+    backup_frequency: str | None = None
+
+
+class CsvBackupTestRequest(BaseModel):
+    backup_directory: str = Field(min_length=1)
+
+
+class CsvBackupTestResult(BaseModel):
+    status: str
+    canonical_path: str | None = None
+    can_write: bool = False
+    message: str
+
+
+class CsvBackupRunResult(BaseModel):
+    filename: str
+    path: str
+    destination_folder: str
+    created_at: datetime
+    record_count: int
+    field_count: int
+    trigger_type: str
+    settings: CsvBackupSettingsRead
 
 
 class OpenAIStatusRead(BaseModel):

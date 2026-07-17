@@ -121,6 +121,31 @@ export interface PdfStorageTestResult {
   message: string;
 }
 
+export interface CsvBackupSettings {
+  backup_directory: string;
+  backup_frequency: "never" | "daily" | "every_3_days" | "weekly" | "monthly" | string;
+  frequency_options: Record<string, string>;
+  last_successful_backup_at?: string | null;
+}
+
+export interface CsvBackupTestResult {
+  status: string;
+  canonical_path?: string | null;
+  can_write: boolean;
+  message: string;
+}
+
+export interface CsvBackupRunResult {
+  filename: string;
+  path: string;
+  destination_folder: string;
+  created_at: string;
+  record_count: number;
+  field_count: number;
+  trigger_type: string;
+  settings: CsvBackupSettings;
+}
+
 export interface OpenAIStatus {
   configured: boolean;
   masked_key?: string | null;

@@ -21,17 +21,20 @@ import VisibilityIcon from "@mui/icons-material/Visibility";
 import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 
 import { api } from "../api/client";
-import { choosePdfStorageDirectory, isTauriRuntime } from "../tauri/storage";
+import { chooseBackupDirectory, choosePdfStorageDirectory, isTauriRuntime } from "../tauri/storage";
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const storageQuery = useQuery({ queryKey: ["settings", "pdf-storage"], queryFn: api.pdfStorageSettings });
+  const csvBackupQuery = useQuery({ queryKey: ["settings", "csv-backup"], queryFn: api.csvBackupSettings });
   const openAIQuery = useQuery({ queryKey: ["settings", "openai"], queryFn: api.openAIStatus });
   const customInstructionsQuery = useQuery({
     queryKey: ["settings", "ai-prompt", "custom-instructions"],
     queryFn: api.aiPromptCustomInstructions,
   });
   const [directory, setDirectory] = useState("");
+  const [backupDirectory, setBackupDirectory] = useState("");
+  const [backupFrequency, setBackupFrequency] = useState("never");
   const [apiKey, setApiKey] = useState("");
   const [customInstructions, setCustomInstructions] = useState("");
   const [savedCustomInstructions, setSavedCustomInstructions] = useState("");
@@ -47,6 +50,13 @@ export function SettingsPage() {
   useEffect(() => {
     if (storageQuery.data) setDirectory(storageQuery.data.pdf_storage_directory);
   }, [storageQuery.data]);
+
+  useEffect(() => {
+    if (csvBackupQuery.data) {
+      setBackupDirectory(csvBackupQuery.data.backup_directory);
+      setBackupFrequency(csvBackupQuery.data.backup_frequency);
+    }
+  }, [csvBackupQuery.data]);
 
   useEffect(() => {
     if (customInstructionsQuery.data) {
@@ -90,6 +100,47 @@ export function SettingsPage() {
     onError: (err) => {
       setMessage(null);
       setError(errorMessage(err));
+    },
+  });
+  const saveCsvBackupSettings = useMutation({
+    mutationFn: () => api.updateCsvBackupSettings({ backup_directory: backupDirectory, backup_frequency: backupFrequency }),
+    onSuccess: (settings) => {
+      setMessage("CSV backup settings saved.");
+      setError(null);
+      setBackupDirectory(settings.backup_directory);
+      setBackupFrequency(settings.backup_frequency);
+      queryClient.invalidateQueries({ queryKey: ["settings", "csv-backup"] });
+    },
+    onError: (err) => {
+      setMessage(null);
+      setError(errorMessage(err, "CSV backup settings could not be saved."));
+    },
+  });
+  const testCsvBackup = useMutation({
+    mutationFn: (path: string) => api.testCsvBackupSettings(path),
+    onSuccess: (result) => {
+      setMessage(result.message);
+      setError(result.status === "ok" ? null : result.message);
+      if (result.canonical_path) setBackupDirectory(result.canonical_path);
+    },
+    onError: (err) => {
+      setMessage(null);
+      setError(errorMessage(err, "CSV backup location could not be tested."));
+    },
+  });
+  const runCsvBackup = useMutation({
+    mutationFn: () => api.runCsvBackup(),
+    onSuccess: (result) => {
+      setMessage(`Backup created successfully. ${result.filename}`);
+      setError(null);
+      setBackupDirectory(result.settings.backup_directory);
+      setBackupFrequency(result.settings.backup_frequency);
+      queryClient.invalidateQueries({ queryKey: ["settings", "csv-backup"] });
+    },
+    onError: (err) => {
+      setMessage(null);
+      setError(errorMessage(err, "CSV backup could not be created."));
+      queryClient.invalidateQueries({ queryKey: ["settings", "csv-backup"] });
     },
   });
   const saveOpenAI = useMutation({
@@ -178,14 +229,20 @@ export function SettingsPage() {
     if (selected) setDirectory(selected);
   }
 
+  async function chooseBackupFolder() {
+    const selected = await chooseBackupDirectory();
+    if (selected) setBackupDirectory(selected);
+  }
+
   return (
     <Stack spacing={3}>
       <Typography variant="h5">System Information</Typography>
       <Alert severity="info">
         Development workflow: PostgreSQL runs locally or through Docker, FastAPI runs separately, and Tauri hosts the React UI.
       </Alert>
-      {(storageQuery.isLoading || openAIQuery.isLoading || customInstructionsQuery.isLoading) && <LinearProgress />}
+      {(storageQuery.isLoading || csvBackupQuery.isLoading || openAIQuery.isLoading || customInstructionsQuery.isLoading) && <LinearProgress />}
       {storageQuery.error && <Alert severity="error">PDF storage settings could not be loaded.</Alert>}
+      {csvBackupQuery.error && <Alert severity="error">CSV backup settings could not be loaded.</Alert>}
       {openAIQuery.error && <Alert severity="error">OpenAI API settings could not be loaded.</Alert>}
       {customInstructionsQuery.error && <Alert severity="error">AI custom instructions could not be loaded.</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
@@ -213,6 +270,54 @@ export function SettingsPage() {
             <Button onClick={() => testStorage.mutate(directory)}>Test location</Button>
             <Button variant="contained" startIcon={<SaveIcon />} disabled={saveStorage.isPending} onClick={() => saveStorage.mutate(directory)}>
               Save changes
+            </Button>
+          </Stack>
+        </Stack>
+      )}
+      {csvBackupQuery.data && (
+        <Stack spacing={2}>
+          <Typography variant="h6">CSV Backups</Typography>
+          <Typography>Backup location: {csvBackupQuery.data.backup_directory}</Typography>
+          <Typography>Last backup: {formatLastBackup(csvBackupQuery.data.last_successful_backup_at)}</Typography>
+          <Typography>
+            Chrome cannot choose unrestricted local folders, so type or paste the backend-local folder when using Chrome.
+          </Typography>
+          <TextField
+            label="Backup location"
+            value={backupDirectory}
+            onChange={(event) => setBackupDirectory(event.target.value)}
+            fullWidth
+          />
+          <TextField
+            select
+            SelectProps={{ native: true }}
+            label="Automatic backup frequency"
+            value={backupFrequency}
+            onChange={(event) => setBackupFrequency(event.target.value)}
+            fullWidth
+          >
+            {Object.entries(csvBackupQuery.data.frequency_options).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </TextField>
+          <Stack direction="row" spacing={1} flexWrap="wrap">
+            <Button onClick={() => setBackupDirectory("D:\\Lepto Research Backups")}>Use default location</Button>
+            <Button startIcon={<FolderOpenIcon />} disabled={!canChooseFolder} onClick={chooseBackupFolder}>
+              Choose Folder
+            </Button>
+            <Button onClick={() => testCsvBackup.mutate(backupDirectory)}>Test location</Button>
+            <Button
+              variant="contained"
+              startIcon={<SaveIcon />}
+              disabled={saveCsvBackupSettings.isPending}
+              onClick={() => saveCsvBackupSettings.mutate()}
+            >
+              Save backup settings
+            </Button>
+            <Button variant="contained" disabled={runCsvBackup.isPending} onClick={() => runCsvBackup.mutate()}>
+              {runCsvBackup.isPending ? "Backing up..." : "Back Up Now"}
             </Button>
           </Stack>
         </Stack>
@@ -368,6 +473,10 @@ function testStatusLabel(status: string) {
   if (status === "not_tested") return "Not tested";
   if (status === "secure_storage_unavailable") return "Secure storage unavailable";
   return "Not configured";
+}
+
+function formatLastBackup(value?: string | null) {
+  return value ? new Date(value).toLocaleString() : "Never";
 }
 
 function errorMessage(error: unknown, fallback = "PDF storage settings could not be saved.") {

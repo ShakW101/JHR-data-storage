@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import ai, import_export, metadata, records, settings as settings_api
 from app.core.config import get_settings
+from app.services.csv_backup_service import run_csv_backup_if_due_on_startup, start_csv_backup_worker
 from app.services.deleted_record_service import purge_expired_records_on_startup, start_deleted_record_retention_worker
 
 
@@ -23,9 +24,11 @@ def create_app() -> FastAPI:
     app.include_router(ai.router)
 
     @app.on_event("startup")
-    def cleanup_expired_deleted_records() -> None:
+    def run_startup_maintenance() -> None:
         purge_expired_records_on_startup()
         start_deleted_record_retention_worker()
+        run_csv_backup_if_due_on_startup()
+        start_csv_backup_worker()
 
     return app
 
