@@ -1,7 +1,7 @@
 from datetime import datetime
 import uuid
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
@@ -44,6 +44,27 @@ class MetadataState(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, default=1)
     metadata_revision: Mapped[int] = mapped_column(nullable=False, default=1)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+
+class AIPromptSettings(Base):
+    __tablename__ = "ai_prompt_settings"
+    __table_args__ = (
+        CheckConstraint(
+            "custom_instructions_enabled = false OR "
+            "(custom_instructions IS NOT NULL AND length(btrim(custom_instructions)) > 0)",
+            name="ck_ai_prompt_custom_instructions_enabled_nonblank",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, default=1)
+    custom_instructions: Mapped[str | None] = mapped_column(Text)
+    custom_instructions_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    custom_instructions_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    custom_instructions_sha256: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

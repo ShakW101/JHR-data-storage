@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "../api/client";
 import { SettingsPage } from "./SettingsPage";
-import type { OpenAIStatus, PdfStorageSettings } from "../types/records";
+import type { AIPromptCustomInstructions, OpenAIStatus, PdfStorageSettings } from "../types/records";
 
 vi.mock("../api/client", () => ({
   api: {
@@ -15,6 +15,9 @@ vi.mock("../api/client", () => ({
     saveOpenAIKey: vi.fn(),
     removeOpenAIKey: vi.fn(),
     testOpenAIKey: vi.fn(),
+    aiPromptCustomInstructions: vi.fn(),
+    saveAIPromptCustomInstructions: vi.fn(),
+    clearAIPromptCustomInstructions: vi.fn(),
   },
 }));
 
@@ -48,12 +51,21 @@ const configured: OpenAIStatus = {
   secure_storage_available: true,
 };
 
+const customInstructions: AIPromptCustomInstructions = {
+  custom_instructions: null,
+  enabled: false,
+  updated_at: null,
+  max_length: 10000,
+  custom_instructions_revision: 1,
+  custom_instructions_sha256: null,
+  prompt_regeneration_required: false,
+};
+
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.mocked(api.pdfStorageSettings).mockResolvedValue(pdfStorage);
   vi.mocked(api.openAIStatus).mockResolvedValue(notConfigured);
-  vi.mocked(api.saveOpenAIKey).mockReset();
-  vi.mocked(api.removeOpenAIKey).mockReset();
-  vi.mocked(api.testOpenAIKey).mockReset();
+  vi.mocked(api.aiPromptCustomInstructions).mockResolvedValue(customInstructions);
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -72,7 +84,7 @@ describe("SettingsPage OpenAI configuration", () => {
     renderSettings();
 
     expect(await screen.findByText("OpenAI API")).toBeInTheDocument();
-    expect(screen.getByText("Status: Not configured")).toBeInTheDocument();
+    expect(screen.getAllByText("Status: Not configured").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText("API key")).toHaveAttribute("type", "password");
     expect(screen.queryByText(/Extract Data with AI/i)).not.toBeInTheDocument();
   });
@@ -151,5 +163,68 @@ describe("SettingsPage OpenAI configuration", () => {
     expect(await screen.findByText("Secure credential storage is unavailable on this system.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("API key"), { target: { value: "secret-ABCD" } });
     expect(screen.getByRole("button", { name: "Save API key" })).toBeDisabled();
+  });
+
+  it("shows custom-instructions editor with not-configured status and character count", async () => {
+    renderSettings();
+
+    expect(await screen.findByText("AI Extraction Custom Instructions")).toBeInTheDocument();
+    expect(screen.getAllByText("Status: Not configured").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByLabelText("Custom instructions")).toBeInTheDocument();
+    expect(screen.getByText(/0\/10000 characters/i)).toBeInTheDocument();
+  });
+
+  it("saves custom instructions explicitly and never stores them in browser storage", async () => {
+    vi.mocked(api.saveAIPromptCustomInstructions).mockResolvedValue({
+      ...customInstructions,
+      custom_instructions: "If both male and female patients are present, use FM.",
+      enabled: true,
+      custom_instructions_revision: 2,
+      custom_instructions_sha256: "hash",
+      prompt_regeneration_required: true,
+    });
+    renderSettings();
+
+    const input = await screen.findByLabelText("Custom instructions");
+    fireEvent.change(input, { target: { value: "If both male and female patients are present, use FM." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save instructions" }));
+
+    await waitFor(() =>
+      expect(api.saveAIPromptCustomInstructions).toHaveBeenCalledWith("If both male and female patients are present, use FM."),
+    );
+    expect(localStorage.getItem("custom_instructions")).toBeNull();
+    expect(sessionStorage.getItem("custom_instructions")).toBeNull();
+    expect(await screen.findByText(/Custom AI extraction instructions saved/i)).toBeInTheDocument();
+  });
+
+  it("clears custom instructions with confirmation", async () => {
+    vi.mocked(api.aiPromptCustomInstructions).mockResolvedValue({
+      ...customInstructions,
+      custom_instructions: "Saved rule.",
+      enabled: true,
+      custom_instructions_revision: 2,
+    });
+    vi.mocked(api.clearAIPromptCustomInstructions).mockResolvedValue({
+      ...customInstructions,
+      prompt_regeneration_required: true,
+      custom_instructions_revision: 3,
+    });
+    renderSettings();
+
+    expect(await screen.findByDisplayValue("Saved rule.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Clear instructions" }));
+    expect(screen.getByText("Clear the saved custom AI extraction instructions?")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Clear instructions" }).at(-1)!);
+
+    await waitFor(() => expect(api.clearAIPromptCustomInstructions).toHaveBeenCalled());
+  });
+
+  it("disables saving when custom instructions exceed the maximum length", async () => {
+    vi.mocked(api.aiPromptCustomInstructions).mockResolvedValue({ ...customInstructions, max_length: 5 });
+    renderSettings();
+
+    fireEvent.change(await screen.findByLabelText("Custom instructions"), { target: { value: "123456" } });
+
+    expect(screen.getByRole("button", { name: "Save instructions" })).toBeDisabled();
   });
 });

@@ -16,6 +16,9 @@ class ExtractionPromptCacheState:
     generated_at: datetime | None = None
     prompt_sha256: str | None = None
     metrics: ExtractionPromptMetrics | None = None
+    custom_instructions_enabled: bool = False
+    custom_instructions_revision: int | None = None
+    custom_instructions_sha256: str | None = None
 
 
 class ExtractionPromptCache:
@@ -48,6 +51,9 @@ class ExtractionPromptCache:
         generated_at: datetime,
         prompt_sha256: str,
         metrics: ExtractionPromptMetrics,
+        custom_instructions_enabled: bool,
+        custom_instructions_revision: int | None,
+        custom_instructions_sha256: str | None,
     ) -> None:
         with self._lock:
             self._state = ExtractionPromptCacheState(
@@ -58,6 +64,9 @@ class ExtractionPromptCache:
                 generated_at=generated_at,
                 prompt_sha256=prompt_sha256,
                 metrics=metrics,
+                custom_instructions_enabled=custom_instructions_enabled,
+                custom_instructions_revision=custom_instructions_revision,
+                custom_instructions_sha256=custom_instructions_sha256,
             )
 
     def invalidate(self) -> None:

@@ -114,6 +114,16 @@ erDiagram
     timestamp updated_at
   }
 
+  ai_prompt_settings {
+    int id PK
+    text custom_instructions
+    boolean custom_instructions_enabled
+    int custom_instructions_revision
+    string custom_instructions_sha256
+    timestamp created_at
+    timestamp updated_at
+  }
+
   metadata_state {
     int id PK
     int metadata_revision
@@ -135,4 +145,6 @@ For managed PDFs, `records.pdf_path` refers only to the application-managed copy
 
 `openai_settings` stores only non-secret OpenAI API-key metadata. The complete API key is not stored in PostgreSQL; it is stored through Windows Credential Manager via Python `keyring` using service `JHRRecordManager.OpenAI` and account `openai_api_key`. Safe metadata includes configured status, credential reference, last four characters, timestamps, and sanitized test errors.
 
-`metadata_state` stores a singleton metadata revision used by the backend AI extraction prompt cache. The generated prompt itself is not stored in PostgreSQL.
+`ai_prompt_settings` stores researcher-defined custom extraction instructions. The enabled flag is derived by the backend and constrained so enabled instructions cannot be blank. Audit rows store checksums and counts, not the full instruction text.
+
+`metadata_state` stores a singleton canonical prompt revision used by the backend AI extraction prompt cache. Metadata changes and custom-instruction changes both bump this revision. The generated prompt itself is not stored in PostgreSQL.

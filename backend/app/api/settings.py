@@ -2,10 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.ai.prompt_settings_service import CustomInstructionsError, ai_prompt_settings_service
 from app.database.session import get_db
 from app.integrations.openai.exceptions import OpenAIConfigurationError
 from app.integrations.openai.service import OpenAISettingsService
 from app.schemas.settings import (
+    AIPromptCustomInstructionsRead,
+    AIPromptCustomInstructionsUpdate,
     OpenAIKeySaveRequest,
     OpenAIStatusRead,
     OpenAITestResult,
@@ -77,6 +80,41 @@ def test_openai_api_key(db: Session = Depends(get_db)):
         raise _safe_openai_http_error(exc) from exc
 
 
+@router.get("/ai-prompt/custom-instructions", response_model=AIPromptCustomInstructionsRead)
+def get_ai_prompt_custom_instructions(db: Session = Depends(get_db)):
+    return _custom_instructions_response(ai_prompt_settings_service.get_custom_instructions(db))
+
+
+@router.put("/ai-prompt/custom-instructions", response_model=AIPromptCustomInstructionsRead)
+def save_ai_prompt_custom_instructions(
+    payload: AIPromptCustomInstructionsUpdate,
+    db: Session = Depends(get_db),
+):
+    try:
+        result = ai_prompt_settings_service.save_custom_instructions(db, payload.custom_instructions)
+    except CustomInstructionsError as exc:
+        raise HTTPException(status_code=400, detail={"error_code": exc.code, "message": str(exc)}) from exc
+    return _custom_instructions_response(result)
+
+
+@router.delete("/ai-prompt/custom-instructions", response_model=AIPromptCustomInstructionsRead)
+def clear_ai_prompt_custom_instructions(db: Session = Depends(get_db)):
+    result = ai_prompt_settings_service.clear_custom_instructions(db)
+    return _custom_instructions_response(result)
+
+
 def _safe_openai_http_error(exc: OpenAIConfigurationError) -> HTTPException:
     status_code = 503 if exc.code == "OPENAI_SECURE_STORAGE_UNAVAILABLE" else 400
     return HTTPException(status_code=status_code, detail={"error_code": exc.code, "message": str(exc)})
+
+
+def _custom_instructions_response(result) -> AIPromptCustomInstructionsRead:
+    return AIPromptCustomInstructionsRead(
+        custom_instructions=result.text,
+        enabled=result.enabled,
+        updated_at=result.updated_at,
+        max_length=result.max_length,
+        custom_instructions_revision=result.revision,
+        custom_instructions_sha256=result.sha256,
+        prompt_regeneration_required=result.prompt_regeneration_required,
+    )

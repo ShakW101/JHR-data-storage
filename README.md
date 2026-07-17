@@ -148,6 +148,14 @@ Valid suggestions are inserted into the unsaved form for human review. Existing 
 
 See [AI_PDF_EXTRACTION.md](AI_PDF_EXTRACTION.md) for privacy, validation, audit, and smoke-test details.
 
+## AI Custom Extraction Instructions
+
+Settings includes an `AI Extraction Custom Instructions` editor for researcher-defined guidance that applies across fields. Saved instructions are inserted near the end of the canonical extraction prompt after the metadata and required JSON structure, immediately before the final JSON-only command.
+
+Blank or whitespace-only instructions disable the feature and omit the entire custom section. Custom instructions can guide extraction and interpretation, but they cannot change field keys, field types, allowed category values, the strict JSON Schema, or backend validation.
+
+See [AI_CUSTOM_EXTRACTION_INSTRUCTIONS.md](AI_CUSTOM_EXTRACTION_INSTRUCTIONS.md).
+
 ## Adding Fields
 
 Use the Fields screen to create a new metadata row. Choose one of the five user-facing field types: Text, Number, Date, Category, or True/False.

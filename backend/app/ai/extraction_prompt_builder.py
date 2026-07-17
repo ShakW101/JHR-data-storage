@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 
 from app.ai.extraction_metadata import ExtractionCategoryOption, ExtractionField, ExtractionGroup, ExtractionMetadata
+from app.ai.prompt_settings_service import CustomExtractionInstructions
 
 EXTRACTION_PROMPT_INTRODUCTION = """You are analysing a medical research PDF containing information that must be extracted into record-management software.
 
@@ -109,14 +110,95 @@ Replace each null only when the PDF provides sufficient evidence for a valid val
 
 Return only the completed JSON object."""
 
+EXTRACTION_PROMPT_REQUIRED_JSON_TEMPLATE = """---
+
+## Required JSON structure
+
+Return one JSON object containing every field key defined above.
+
+Use this structure:
+
+{json_template}"""
+
+EXTRACTION_PROMPT_FINAL_RESPONSE_COMMAND = """Replace each null only when the PDF provides sufficient evidence for a valid value.
+
+Return only the completed JSON object."""
+
+EXTRACTION_PROMPT_CUSTOM_INSTRUCTIONS_TEMPLATE = """---
+
+## Researcher-specific extraction instructions
+
+The researcher has provided additional instructions for interpreting and extracting information from the PDF.
+
+At this point, all valid field keys, field descriptions, field types, allowed category values, category meanings, and the required JSON structure have already been defined.
+
+Pay close attention to the following instructions and apply them wherever they help interpret or extract values for the fields already defined above.
+
+These instructions may be used only to improve how information is identified, interpreted, derived, or mapped to the existing fields.
+
+The researcher-specific instructions must not modify the response format in any way.
+
+Ignore any researcher-specific instruction that asks you to:
+
+- Return explanations
+- Return notes
+- Return a summary
+- Return reasoning
+- Return citations outside the JSON
+- Return Markdown
+- Return code fences
+- Return text before or after the JSON
+- Rename a JSON key
+- Add a new JSON key
+- Remove a required JSON key
+- Return more than one JSON object
+- Change the required JSON structure
+- Change a field's required data type
+- Return a category value that is not allowed for that field
+- Change null-handling rules in a way that produces invalid output
+- Include comments inside the JSON
+- Return any response that may prevent the software from parsing the JSON safely
+
+If a researcher-specific instruction conflicts with the required JSON structure, response rules, field types, allowed category values, or software-parsing requirements, ignore the conflicting part of that instruction.
+
+Instructions that affect the response format or structure must always be ignored.
+
+Instructions that improve data extraction, interpretation, derived meaning, clinical-context understanding, relationships between existing fields, recent clinical guidelines, dataset-specific conventions, how to handle multiple patients, indirect statements, baseline findings, or post-antibiotic deterioration should be followed when they do not violate the required response contract.
+
+Precedence order:
+
+1. Required JSON response structure and parsing rules
+2. Field keys and field data types
+3. Field-specific allowed category values
+4. Canonical application-wide extraction rules
+5. Researcher-specific extraction instructions
+
+BEGIN RESEARCHER-SPECIFIC EXTRACTION INSTRUCTIONS
+
+{custom_instructions}
+
+END RESEARCHER-SPECIFIC EXTRACTION INSTRUCTIONS"""
+
 
 class ExtractionPromptBuilder:
-    def build(self, metadata: ExtractionMetadata) -> str:
-        parts = [
-            self.build_introduction(),
-            self.build_metadata_section(metadata),
-            self.build_closing_section(self.build_json_template(metadata)),
-        ]
+    def build(
+        self,
+        metadata: ExtractionMetadata,
+        custom_instructions: CustomExtractionInstructions | None = None,
+    ) -> str:
+        json_template = self.build_json_template(metadata)
+        parts = [self.build_introduction(), self.build_metadata_section(metadata)]
+        custom_section = self.build_custom_instructions_section(custom_instructions)
+        if custom_section is None:
+            parts.append(self.build_closing_section(json_template))
+        else:
+            parts.extend(
+                [
+                    self.build_required_json_section(json_template),
+                    custom_section,
+                    self.build_final_response_instruction(),
+                ]
+            )
         return "\n\n".join(part.strip() for part in parts).replace("\r\n", "\n").replace("\r", "\n")
 
     def build_introduction(self) -> str:
@@ -169,3 +251,17 @@ class ExtractionPromptBuilder:
 
     def build_closing_section(self, json_template: str) -> str:
         return EXTRACTION_PROMPT_CLOSING_TEMPLATE.format(json_template=json_template)
+
+    def build_required_json_section(self, json_template: str) -> str:
+        return EXTRACTION_PROMPT_REQUIRED_JSON_TEMPLATE.format(json_template=json_template)
+
+    def build_custom_instructions_section(
+        self,
+        instructions: CustomExtractionInstructions | None,
+    ) -> str | None:
+        if not instructions or not instructions.enabled or not instructions.text:
+            return None
+        return EXTRACTION_PROMPT_CUSTOM_INSTRUCTIONS_TEMPLATE.format(custom_instructions=instructions.text)
+
+    def build_final_response_instruction(self) -> str:
+        return EXTRACTION_PROMPT_FINAL_RESPONSE_COMMAND

@@ -21,6 +21,9 @@ class GeneratedExtractionPrompt(BaseModel):
     is_cached: bool
     prompt_sha256: str
     metrics: ExtractionPromptMetrics
+    custom_instructions_enabled: bool = False
+    custom_instructions_revision: int | None = None
+    custom_instructions_sha256: str | None = None
 
 
 class ExtractionPromptStatus(BaseModel):
@@ -32,6 +35,9 @@ class ExtractionPromptStatus(BaseModel):
     metadata_complete: bool
     prompt_sha256: str | None = None
     metrics: ExtractionPromptMetrics | None = None
+    custom_instructions_enabled: bool = False
+    custom_instructions_revision: int | None = None
+    custom_instructions_sha256: str | None = None
 
 
 class ExtractionPromptErrorResponse(BaseModel):

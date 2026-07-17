@@ -16,6 +16,7 @@ from app.ai.extraction_metadata import (
 from app.ai.extraction_prompt_builder import ExtractionPromptBuilder
 from app.ai.extraction_prompt_cache import ExtractionPromptCache, extraction_prompt_cache
 from app.ai.metadata_revision import get_metadata_revision
+from app.ai.prompt_settings_service import AIPromptSettingsService, ai_prompt_settings_service
 from app.ai.schemas import ExtractionPromptMetrics, GeneratedExtractionPrompt
 from app.models.audit import MetadataChangeLog
 from app.models.metadata import FieldDefinition, FieldGroup
@@ -122,10 +123,12 @@ class ExtractionPromptService:
         cache: ExtractionPromptCache | None = None,
         metadata_loader: ExtractionMetadataService | None = None,
         builder: ExtractionPromptBuilder | None = None,
+        prompt_settings: AIPromptSettingsService | None = None,
     ) -> None:
         self.cache = cache or extraction_prompt_cache
         self.metadata_loader = metadata_loader or ExtractionMetadataService()
         self.builder = builder or ExtractionPromptBuilder()
+        self.prompt_settings = prompt_settings or ai_prompt_settings_service
 
     def get_prompt(self, db: Session) -> GeneratedExtractionPrompt:
         revision = get_metadata_revision(db)
@@ -153,6 +156,9 @@ class ExtractionPromptService:
             "metadata_complete": complete,
             "prompt_sha256": state.prompt_sha256,
             "metrics": state.metrics,
+            "custom_instructions_enabled": state.custom_instructions_enabled,
+            "custom_instructions_revision": state.custom_instructions_revision,
+            "custom_instructions_sha256": state.custom_instructions_sha256,
         }
 
     def invalidate(self) -> None:
@@ -163,7 +169,8 @@ class ExtractionPromptService:
     ) -> GeneratedExtractionPrompt:
         previous = self.cache.state()
         metadata = self.metadata_loader.load_active_metadata(db)
-        prompt = self.builder.build(metadata)
+        custom_instructions = self.prompt_settings.get_custom_instructions(db)
+        prompt = self.builder.build(metadata, custom_instructions)
         generated_at = datetime.now(UTC)
         checksum = hashlib.sha256(prompt.encode("utf-8")).hexdigest()
         metrics = ExtractionPromptMetrics(
@@ -179,8 +186,20 @@ class ExtractionPromptService:
             generated_at=generated_at,
             prompt_sha256=checksum,
             metrics=metrics,
+            custom_instructions_enabled=custom_instructions.enabled,
+            custom_instructions_revision=custom_instructions.revision,
+            custom_instructions_sha256=custom_instructions.sha256,
         )
-        self._audit_generated(db, revision, checksum, metrics, force=force)
+        self._audit_generated(
+            db,
+            revision,
+            checksum,
+            metrics,
+            force=force,
+            custom_instructions_enabled=custom_instructions.enabled,
+            custom_instructions_revision=custom_instructions.revision,
+            custom_instructions_sha256=custom_instructions.sha256,
+        )
         return GeneratedExtractionPrompt(
             prompt=prompt,
             generated_at=generated_at,
@@ -189,6 +208,9 @@ class ExtractionPromptService:
             is_cached=False,
             prompt_sha256=checksum,
             metrics=metrics,
+            custom_instructions_enabled=custom_instructions.enabled,
+            custom_instructions_revision=custom_instructions.revision,
+            custom_instructions_sha256=custom_instructions.sha256,
         )
 
     def _from_cache(self, *, was_regenerated: bool, is_cached: bool) -> GeneratedExtractionPrompt:
@@ -206,6 +228,9 @@ class ExtractionPromptService:
             is_cached=is_cached,
             prompt_sha256=state.prompt_sha256,
             metrics=state.metrics,
+            custom_instructions_enabled=state.custom_instructions_enabled,
+            custom_instructions_revision=state.custom_instructions_revision,
+            custom_instructions_sha256=state.custom_instructions_sha256,
         )
 
     def _audit_generated(
@@ -216,6 +241,9 @@ class ExtractionPromptService:
         metrics: ExtractionPromptMetrics,
         *,
         force: bool,
+        custom_instructions_enabled: bool,
+        custom_instructions_revision: int | None,
+        custom_instructions_sha256: str | None,
     ) -> None:
         db.add(
             MetadataChangeLog(
@@ -231,6 +259,9 @@ class ExtractionPromptService:
                     "group_count": metrics.group_count,
                     "field_count": metrics.field_count,
                     "category_option_count": metrics.category_option_count,
+                    "custom_instructions_enabled": custom_instructions_enabled,
+                    "custom_instructions_revision": custom_instructions_revision,
+                    "custom_instructions_sha256": custom_instructions_sha256,
                 },
                 change_source="ai_prompt",
             )

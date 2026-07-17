@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi import UploadFile
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.ai.config import (
@@ -20,6 +20,7 @@ from app.ai.exceptions import AIExtractionError
 from app.ai.extraction_metadata import ExtractionCategoryOption, ExtractionField, ExtractionGroup, ExtractionMetadata
 from app.ai.extraction_prompt_cache import ExtractionPromptCache
 from app.ai.extraction_prompt_service import ExtractionPromptService
+from app.ai.prompt_settings_service import AIPromptSettingsService
 from app.ai.extraction_schema_builder import ExtractionSchemaBuilder
 from app.ai.record_extraction_service import RecordExtractionService
 from app.database.session import engine
@@ -27,6 +28,7 @@ from app.integrations.openai.credentials import MemoryCredentialStore
 from app.integrations.openai.service import OpenAISettingsService
 from app.models.audit import MetadataChangeLog
 from app.models.metadata import FieldGroup, FieldType
+from app.models.settings import AIPromptSettings
 from app.schemas.metadata import FieldDefinitionCreate, FieldDefinitionCreateWithOptions, FieldGroupCreate, FieldOptionCreate
 from app.services import metadata_service
 
@@ -87,6 +89,8 @@ def field_payload(db: Session, group_id, type_key: str, key: str, name: str, ord
 
 def create_test_fields(db: Session) -> ExtractionMetadata:
     ensure_descriptions(db)
+    db.execute(delete(AIPromptSettings))
+    db.flush()
     group = create_group(db)
     suffix = uuid4().hex[:6]
     age_key = f"ai_age_{suffix}"
@@ -277,12 +281,17 @@ def test_schema_builder_creates_strict_nullable_field_specific_schema():
 @pytest.mark.anyio
 async def test_record_extraction_uses_prompt_schema_openai_file_and_deletes_remote_file(db: Session):
     metadata = create_test_fields(db)
+    AIPromptSettingsService().save_custom_instructions(
+        db,
+        "If both male and female patients are described together, use the configured combined-sex category.",
+    )
     output = {
         metadata.fields[0].field_key: "30",
         metadata.fields[1].field_key: "2026-07-16",
         metadata.fields[2].field_key: "Yes",
     }
     service, client = make_service(db, metadata, output)
+    expected_prompt = service.prompt_service.get_prompt(db)
 
     result = await service.extract(db, pdf=upload_pdf(), client_extraction_id="request-1")
 
@@ -299,7 +308,11 @@ async def test_record_extraction_uses_prompt_schema_openai_file_and_deletes_remo
     assert response_request["text"]["format"]["strict"] is True
     assert response_request["input"][0]["content"][0]["file_id"] == "file-test"
     assert response_request["input"][0]["content"][0]["detail"] == AI_EXTRACTION_PDF_DETAIL
+    assert response_request["input"][0]["content"][1]["text"] == expected_prompt.prompt
     assert "Return only one valid JSON object." in response_request["input"][0]["content"][1]["text"]
+    assert "Researcher-specific extraction instructions" in response_request["input"][0]["content"][1]["text"]
+    assert "combined-sex category" in response_request["input"][0]["content"][1]["text"]
+    assert "combined-sex category" not in str(response_request["text"]["format"]["schema"])
     audits = set(db.scalars(select(MetadataChangeLog.action)).all())
     assert "ai_extraction_completed" in audits
 

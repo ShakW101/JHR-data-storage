@@ -1,12 +1,10 @@
 # AI Extraction Prompt
 
-The JHR Record Manager can generate a reusable AI extraction prompt from current metadata. This stage only generates and copies prompt text. It does not send the prompt, PDFs, records, metadata descriptions, or patient data to OpenAI.
+The JHR Record Manager can generate a reusable AI extraction prompt from current metadata. Copying or previewing the prompt does not send the prompt, PDFs, records, metadata descriptions, or patient data to OpenAI. The New Record AI extraction workflow reuses this same canonical prompt when the user explicitly sends a selected PDF for extraction.
 
-There is no Extract Data with AI button yet.
+## Prompt Design
 
-## Three-Part Design
-
-The generated prompt always has three parts.
+The generated prompt has three required parts and one optional custom-instructions part.
 
 Part A: canonical hardcoded introduction and extraction rules.
 
@@ -18,7 +16,11 @@ The metadata section is dynamically generated from active groups, fields, and fi
 
 Part C: dynamic JSON template and canonical closing instruction.
 
-The JSON template is dynamically generated from active field keys. Every included key appears exactly once with a `null` value. The closing instruction is canonical application text in `EXTRACTION_PROMPT_CLOSING_TEMPLATE`.
+The JSON template is dynamically generated from active field keys. Every included key appears exactly once with a `null` value. When custom instructions are disabled, the closing instruction is canonical application text in `EXTRACTION_PROMPT_CLOSING_TEMPLATE`.
+
+Part D: optional researcher-specific extraction instructions.
+
+When active, custom instructions are inserted after the required JSON structure and before the final response command. The wrapper tells the model to ignore any custom instruction that changes the response format, field keys, field types, allowed categories, or JSON parseability.
 
 ## Metadata Source
 
@@ -56,7 +58,7 @@ Display labels are included only when they differ from stored values.
 
 The backend keeps the completed prompt in process memory only. It is not stored in PostgreSQL.
 
-`metadata_state.metadata_revision` tracks prompt-relevant metadata changes. The cache records the revision used to generate the prompt.
+`metadata_state.metadata_revision` tracks prompt-relevant changes. Metadata edits and custom-instruction changes both bump this canonical prompt revision. The cache records the revision used to generate the prompt.
 
 Initial process state:
 
@@ -88,6 +90,7 @@ Prompt cache invalidates after successful metadata changes to:
 - descriptions
 - active state
 - category labels and descriptions
+- AI extraction custom instructions
 
 Prompt cache does not invalidate for:
 

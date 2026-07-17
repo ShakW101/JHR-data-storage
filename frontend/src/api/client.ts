@@ -11,6 +11,7 @@ import type {
 } from "../types/metadata";
 import type {
   AuditLog,
+  AIPromptCustomInstructions,
   GeneratedExtractionPrompt,
   FieldValueInput,
   OpenAIStatus,
@@ -131,6 +132,15 @@ export const api = {
     request<OpenAIStatus>("/settings/openai/api-key", { method: "PUT", body: JSON.stringify({ api_key }) }),
   removeOpenAIKey: () => request<OpenAIStatus>("/settings/openai/api-key", { method: "DELETE" }),
   testOpenAIKey: () => request<OpenAITestResult>("/settings/openai/test", { method: "POST" }),
+  aiPromptCustomInstructions: () =>
+    request<AIPromptCustomInstructions>("/settings/ai-prompt/custom-instructions"),
+  saveAIPromptCustomInstructions: (custom_instructions: string) =>
+    request<AIPromptCustomInstructions>("/settings/ai-prompt/custom-instructions", {
+      method: "PUT",
+      body: JSON.stringify({ custom_instructions }),
+    }),
+  clearAIPromptCustomInstructions: () =>
+    request<AIPromptCustomInstructions>("/settings/ai-prompt/custom-instructions", { method: "DELETE" }),
   extractionPrompt: () => request<GeneratedExtractionPrompt>("/ai/extraction-prompt"),
   regenerateExtractionPrompt: () => request<GeneratedExtractionPrompt>("/ai/extraction-prompt/regenerate", { method: "POST" }),
   extractRecordFromPdf: (file: File, client_extraction_id: string) => {

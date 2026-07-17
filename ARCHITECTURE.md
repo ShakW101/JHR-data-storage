@@ -51,6 +51,8 @@ AI extraction prompt generation is backend-only. `ExtractionPromptBuilder` owns 
 
 Prompt generation does not read record values, PDF metadata, OpenAI API keys, filesystem paths, or user data, and it does not call OpenAI.
 
+Custom researcher instructions are stored in `ai_prompt_settings` and loaded by `ExtractionPromptService` during prompt generation. When enabled, the builder inserts them after the dynamic JSON structure and before the final JSON-only command with a hardcoded response-integrity wrapper. Blank instructions use the old prompt path and omit the section completely. Saving or clearing instructions bumps the canonical prompt revision and invalidates the prompt cache after commit.
+
 ## AI PDF Extraction
 
 AI PDF extraction is available only on the Create Record page. React holds the selected PDF as a temporary `File` object and sends it to FastAPI only after the user clicks `Extract Data with AI`. The frontend does not send the OpenAI key, prompt text, model, schema, reasoning effort, or metadata descriptions.

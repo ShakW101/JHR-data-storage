@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.ai.prompt_settings_service import AI_CUSTOM_INSTRUCTIONS_MAX_LENGTH
+
 
 class PdfStorageSettingsRead(BaseModel):
     pdf_storage_directory: str
@@ -60,3 +62,17 @@ class OpenAITestResult(BaseModel):
     error_code: str | None = None
     message: str
     status: OpenAIStatusRead
+
+
+class AIPromptCustomInstructionsRead(BaseModel):
+    custom_instructions: str | None = None
+    enabled: bool
+    updated_at: datetime | None = None
+    max_length: int
+    custom_instructions_revision: int
+    custom_instructions_sha256: str | None = None
+    prompt_regeneration_required: bool = False
+
+
+class AIPromptCustomInstructionsUpdate(BaseModel):
+    custom_instructions: str = Field(max_length=AI_CUSTOM_INSTRUCTIONS_MAX_LENGTH)

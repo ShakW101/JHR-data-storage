@@ -27,11 +27,18 @@ export function SettingsPage() {
   const queryClient = useQueryClient();
   const storageQuery = useQuery({ queryKey: ["settings", "pdf-storage"], queryFn: api.pdfStorageSettings });
   const openAIQuery = useQuery({ queryKey: ["settings", "openai"], queryFn: api.openAIStatus });
+  const customInstructionsQuery = useQuery({
+    queryKey: ["settings", "ai-prompt", "custom-instructions"],
+    queryFn: api.aiPromptCustomInstructions,
+  });
   const [directory, setDirectory] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [customInstructions, setCustomInstructions] = useState("");
+  const [savedCustomInstructions, setSavedCustomInstructions] = useState("");
   const [showApiKey, setShowApiKey] = useState(false);
   const [replaceMode, setReplaceMode] = useState(false);
   const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
+  const [clearInstructionsDialogOpen, setClearInstructionsDialogOpen] = useState(false);
   const [removeConfirm, setRemoveConfirm] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +47,25 @@ export function SettingsPage() {
   useEffect(() => {
     if (storageQuery.data) setDirectory(storageQuery.data.pdf_storage_directory);
   }, [storageQuery.data]);
+
+  useEffect(() => {
+    if (customInstructionsQuery.data) {
+      const text = customInstructionsQuery.data.custom_instructions ?? "";
+      setCustomInstructions(text);
+      setSavedCustomInstructions(text);
+    }
+  }, [customInstructionsQuery.data]);
+
+  useEffect(() => {
+    const hasUnsaved = customInstructions !== savedCustomInstructions;
+    if (!hasUnsaved) return;
+    const listener = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", listener);
+    return () => window.removeEventListener("beforeunload", listener);
+  }, [customInstructions, savedCustomInstructions]);
 
   const saveStorage = useMutation({
     mutationFn: (path: string) => api.updatePdfStorageSettings(path),
@@ -111,6 +137,41 @@ export function SettingsPage() {
       setError(errorMessage(err, "OpenAI API key could not be removed."));
     },
   });
+  const saveCustomInstructions = useMutation({
+    mutationFn: (text: string) => api.saveAIPromptCustomInstructions(text),
+    onSuccess: (result) => {
+      const text = result.custom_instructions ?? "";
+      setCustomInstructions(text);
+      setSavedCustomInstructions(text);
+      setMessage(
+        result.enabled
+          ? "Custom AI extraction instructions saved. The AI extraction prompt will be regenerated the next time it is copied or used for PDF extraction."
+          : "Custom AI extraction instructions cleared.",
+      );
+      setError(null);
+      queryClient.invalidateQueries({ queryKey: ["settings", "ai-prompt", "custom-instructions"] });
+    },
+    onError: (err) => {
+      setMessage(null);
+      setError(errorMessage(err, "Custom AI extraction instructions could not be saved."));
+    },
+  });
+  const clearCustomInstructions = useMutation({
+    mutationFn: () => api.clearAIPromptCustomInstructions(),
+    onSuccess: (result) => {
+      const text = result.custom_instructions ?? "";
+      setCustomInstructions(text);
+      setSavedCustomInstructions(text);
+      setClearInstructionsDialogOpen(false);
+      setMessage("Custom AI extraction instructions cleared.");
+      setError(null);
+      queryClient.invalidateQueries({ queryKey: ["settings", "ai-prompt", "custom-instructions"] });
+    },
+    onError: (err) => {
+      setMessage(null);
+      setError(errorMessage(err, "Custom AI extraction instructions could not be cleared."));
+    },
+  });
 
   async function chooseFolder() {
     const selected = await choosePdfStorageDirectory();
@@ -123,9 +184,10 @@ export function SettingsPage() {
       <Alert severity="info">
         Development workflow: PostgreSQL runs locally or through Docker, FastAPI runs separately, and Tauri hosts the React UI.
       </Alert>
-      {(storageQuery.isLoading || openAIQuery.isLoading) && <LinearProgress />}
+      {(storageQuery.isLoading || openAIQuery.isLoading || customInstructionsQuery.isLoading) && <LinearProgress />}
       {storageQuery.error && <Alert severity="error">PDF storage settings could not be loaded.</Alert>}
       {openAIQuery.error && <Alert severity="error">OpenAI API settings could not be loaded.</Alert>}
+      {customInstructionsQuery.error && <Alert severity="error">AI custom instructions could not be loaded.</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
       {error && <Alert severity="error">{error}</Alert>}
       {storageQuery.data && (
@@ -224,6 +286,47 @@ export function SettingsPage() {
           </Stack>
         </Stack>
       )}
+      {customInstructionsQuery.data && (
+        <Stack spacing={2}>
+          <Typography variant="h6">AI Extraction Custom Instructions</Typography>
+          <Alert severity="info">
+            These instructions are added near the end of the AI extraction prompt, after all fields and allowed values have been defined.
+          </Alert>
+          <Typography>Status: {customInstructionsQuery.data.enabled ? "Active" : "Not configured"}</Typography>
+          <TextField
+            label="Custom instructions"
+            value={customInstructions}
+            onChange={(event) => setCustomInstructions(event.target.value)}
+            multiline
+            minRows={8}
+            fullWidth
+            inputProps={{ maxLength: customInstructionsQuery.data.max_length }}
+            helperText={`Add general extraction rules, cross-field relationships, or interpretation guidance that cannot be represented by a single field description. ${customInstructions.length}/${customInstructionsQuery.data.max_length} characters.`}
+          />
+          {customInstructions !== savedCustomInstructions && <Alert severity="warning">You have unsaved custom-instruction changes.</Alert>}
+          <Stack direction="row" spacing={1} flexWrap="wrap">
+            <Button
+              variant="contained"
+              startIcon={<SaveIcon />}
+              disabled={
+                saveCustomInstructions.isPending ||
+                customInstructions.length > customInstructionsQuery.data.max_length ||
+                customInstructions === savedCustomInstructions
+              }
+              onClick={() => saveCustomInstructions.mutate(customInstructions)}
+            >
+              Save instructions
+            </Button>
+            <Button
+              color="error"
+              disabled={clearCustomInstructions.isPending || (!customInstructionsQuery.data.enabled && !customInstructions.trim())}
+              onClick={() => setClearInstructionsDialogOpen(true)}
+            >
+              Clear instructions
+            </Button>
+          </Stack>
+        </Stack>
+      )}
       <Dialog open={removeDialogOpen} onClose={() => setRemoveDialogOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle>Remove OpenAI API key</DialogTitle>
         <DialogContent>
@@ -237,6 +340,21 @@ export function SettingsPage() {
           <Button onClick={() => setRemoveDialogOpen(false)}>Cancel</Button>
           <Button color="error" variant="contained" disabled={removeConfirm !== "REMOVE" || removeOpenAI.isPending} onClick={() => removeOpenAI.mutate()}>
             Remove API key
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={clearInstructionsDialogOpen} onClose={() => setClearInstructionsDialogOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Clear custom instructions</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ pt: 1 }}>
+            <Alert severity="warning">The AI extraction prompt will omit the researcher-specific instructions section after this is cleared.</Alert>
+            <Typography>Clear the saved custom AI extraction instructions?</Typography>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClearInstructionsDialogOpen(false)}>Cancel</Button>
+          <Button color="error" variant="contained" disabled={clearCustomInstructions.isPending} onClick={() => clearCustomInstructions.mutate()}>
+            Clear instructions
           </Button>
         </DialogActions>
       </Dialog>

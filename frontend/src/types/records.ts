@@ -103,6 +103,9 @@ export interface GeneratedExtractionPrompt {
   is_cached: boolean;
   prompt_sha256: string;
   metrics: ExtractionPromptMetrics;
+  custom_instructions_enabled?: boolean;
+  custom_instructions_revision?: number | null;
+  custom_instructions_sha256?: string | null;
 }
 
 export interface ExtractionFieldWarning {
@@ -128,4 +131,14 @@ export interface RecordExtractionResult {
   model: string;
   reasoning_effort: string;
   usage?: ExtractionUsage | null;
+}
+
+export interface AIPromptCustomInstructions {
+  custom_instructions?: string | null;
+  enabled: boolean;
+  updated_at?: string | null;
+  max_length: number;
+  custom_instructions_revision: number;
+  custom_instructions_sha256?: string | null;
+  prompt_regeneration_required: boolean;
 }
