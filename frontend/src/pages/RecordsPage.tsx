@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -148,6 +148,7 @@ export function RecordsPage() {
 
   function openRecord(record: RecordListItem, mode: RecordPanelMode) {
     lastScrollTopRef.current = tableScrollRef.current?.scrollTop ?? lastScrollTopRef.current;
+    if (record.id === selectedRecordId && panelMode === mode) return;
     if (panelMode === "edit" && isRecordEditDirty && mode === "view") {
       setPendingOpenRecord({ id: record.id, identifier: record.record_identifier });
       return;
@@ -208,9 +209,11 @@ export function RecordsPage() {
           </>
         )}
       </Stack>
-      <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-        <TextField label="Search" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ maxWidth: 420 }} fullWidth />
-      </Stack>
+      {!isSplitMode && (
+        <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+          <TextField label="Search" value={search} onChange={(event) => setSearch(event.target.value)} sx={{ maxWidth: 420 }} fullWidth />
+        </Stack>
+      )}
       {(recordsQuery.isLoading || fieldsQuery.isLoading) && <LinearProgress />}
       {recordsQuery.error && <Alert severity="error">Records could not be loaded.</Alert>}
       {message && <Alert severity="success">{message}</Alert>}
@@ -224,40 +227,60 @@ export function RecordsPage() {
         }}
       >
         <Box
-          ref={tableScrollRef}
-          onScroll={(event) => {
-            lastScrollTopRef.current = event.currentTarget.scrollTop;
-          }}
           component="section"
           aria-label={isSplitMode ? "Condensed records list" : "Records list"}
           sx={{
-            overflowX: "auto",
             bgcolor: "background.paper",
             border: "1px solid",
             borderColor: "divider",
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column",
             maxHeight: isSplitMode ? { lg: "calc(100vh - 210px)" } : undefined,
-            overflowY: isSplitMode ? "auto" : undefined,
           }}
         >
-          {isSplitMode ? (
-            <CondensedRecordsTable
-              records={recordsQuery.data?.items ?? []}
-              selectedRecordId={selectedRecordId}
-              summaryFields={summaryFields}
-              onView={(record) => openRecord(record, "view")}
-            />
-          ) : (
-            <FullRecordsTable
-              records={recordsQuery.data?.items ?? []}
-              tableFields={tableFields}
-              onView={(record) => openRecord(record, "view")}
-              onEdit={(record) => openRecord(record, "edit")}
-              onDelete={(record) => {
-                setDeleteError(null);
-                setPendingDeleteRecord(record);
-              }}
-            />
-          )}
+          <Box
+            ref={tableScrollRef}
+            onScroll={(event) => {
+              lastScrollTopRef.current = event.currentTarget.scrollTop;
+            }}
+            sx={{
+              overflowX: "auto",
+              overflowY: isSplitMode ? "auto" : undefined,
+              minHeight: 0,
+            }}
+          >
+            {isSplitMode ? (
+              <CondensedRecordsTable
+                records={recordsQuery.data?.items ?? []}
+                selectedRecordId={selectedRecordId}
+                summaryFields={summaryFields}
+                onOpen={(record) => openRecord(record, "view")}
+              />
+            ) : (
+              <FullRecordsTable
+                records={recordsQuery.data?.items ?? []}
+                tableFields={tableFields}
+                onView={(record) => openRecord(record, "view")}
+                onEdit={(record) => openRecord(record, "edit")}
+                onDelete={(record) => {
+                  setDeleteError(null);
+                  setPendingDeleteRecord(record);
+                }}
+              />
+            )}
+          </Box>
+          <RecordsPagination
+            compact={isSplitMode}
+            count={recordsQuery.data?.total ?? 0}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onRowsPerPageChange={(nextPageSize) => {
+              setPageSize(nextPageSize);
+              setPage(0);
+            }}
+          />
         </Box>
         {selectedRecordId && (
           <RecordWorkspacePanel
@@ -278,17 +301,6 @@ export function RecordsPage() {
           />
         )}
       </Box>
-      <TablePagination
-        component="div"
-        count={recordsQuery.data?.total ?? 0}
-        page={page}
-        rowsPerPage={pageSize}
-        onPageChange={(_, next) => setPage(next)}
-        onRowsPerPageChange={(event) => {
-          setPageSize(Number(event.target.value));
-          setPage(0);
-        }}
-      />
       <PromptPreviewDialog
         open={promptDialogOpen}
         prompt={promptPreview}
@@ -394,22 +406,26 @@ function CondensedRecordsTable({
   records,
   selectedRecordId,
   summaryFields,
-  onView,
+  onOpen,
 }: {
   records: RecordListItem[];
   selectedRecordId: string | null;
   summaryFields: { year?: FieldDefinition; age?: FieldDefinition; sex?: FieldDefinition };
-  onView: (record: RecordListItem) => void;
+  onOpen: (record: RecordListItem) => void;
 }) {
+  function activateRow(record: RecordListItem, event: MouseEvent | KeyboardEvent) {
+    if (isInteractiveElement(event.target)) return;
+    onOpen(record);
+  }
+
   return (
     <Table size="small" aria-label="Condensed records table">
       <TableHead>
         <TableRow>
-          <TableCell>ID</TableCell>
+          <TableCell>Identifier</TableCell>
           <TableCell>Year</TableCell>
           <TableCell>Age</TableCell>
           <TableCell>Sex</TableCell>
-          <TableCell align="right">View</TableCell>
         </TableRow>
       </TableHead>
       <TableBody>
@@ -418,12 +434,30 @@ function CondensedRecordsTable({
           return (
             <TableRow
               key={record.id}
+              role="button"
+              tabIndex={0}
+              aria-label={`Open record ${record.record_identifier}`}
               selected={selected}
               aria-selected={selected}
+              onClick={(event) => activateRow(record, event)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                activateRow(record, event);
+              }}
               sx={{
+                cursor: "pointer",
                 borderLeft: selected ? "4px solid" : "4px solid transparent",
                 borderLeftColor: selected ? "primary.main" : "transparent",
                 "& td:first-of-type": { fontWeight: selected ? 700 : 400 },
+                "&:hover": {
+                  bgcolor: selected ? "action.selected" : "action.hover",
+                },
+                "&:focus-visible": {
+                  outline: "2px solid",
+                  outlineColor: "primary.main",
+                  outlineOffset: "-2px",
+                },
               }}
             >
               <TableCell>
@@ -437,18 +471,69 @@ function CondensedRecordsTable({
               <TableCell>{formatSummary(summaryFields.year, record.values.year)}</TableCell>
               <TableCell>{formatSummary(summaryFields.age, record.values.age)}</TableCell>
               <TableCell>{formatSummary(summaryFields.sex, record.values.sex)}</TableCell>
-              <TableCell align="right">
-                <Tooltip title="View">
-                  <IconButton aria-label={`View record ${record.record_identifier}`} onClick={() => onView(record)}>
-                    <VisibilityIcon />
-                  </IconButton>
-                </Tooltip>
-              </TableCell>
             </TableRow>
           );
         })}
       </TableBody>
     </Table>
+  );
+}
+
+function RecordsPagination({
+  compact,
+  count,
+  page,
+  pageSize,
+  onPageChange,
+  onRowsPerPageChange,
+}: {
+  compact: boolean;
+  count: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  onRowsPerPageChange: (pageSize: number) => void;
+}) {
+  return (
+    <TablePagination
+      component="div"
+      count={count}
+      page={page}
+      rowsPerPage={pageSize}
+      labelRowsPerPage={compact ? "Rows:" : "Rows per page:"}
+      onPageChange={(_, next) => onPageChange(next)}
+      onRowsPerPageChange={(event) => onRowsPerPageChange(Number(event.target.value))}
+      sx={{
+        borderTop: "1px solid",
+        borderColor: "divider",
+        overflow: "hidden",
+        ...(compact
+          ? {
+              ".MuiToolbar-root": {
+                px: 1,
+                py: 0.5,
+                minHeight: 48,
+                gap: 0.5,
+                flexWrap: "wrap",
+                justifyContent: "flex-start",
+              },
+              ".MuiTablePagination-spacer": {
+                display: "none",
+              },
+              ".MuiTablePagination-selectLabel, .MuiTablePagination-displayedRows": {
+                m: 0,
+                fontSize: 12,
+              },
+              ".MuiTablePagination-select": {
+                fontSize: 12,
+              },
+              ".MuiTablePagination-actions": {
+                ml: 0,
+              },
+            }
+          : {}),
+      }}
+    />
   );
 }
 
@@ -486,6 +571,12 @@ function DiscardOpenRecordDialog({
 function formatSummary(field: FieldDefinition | undefined, value: unknown) {
   if (!field) return value == null ? "" : String(value);
   return formatValue(field, value);
+}
+
+function isInteractiveElement(target: EventTarget | null) {
+  if (!(target instanceof Element)) return false;
+  const element = target.closest("button, a, input, select, textarea, [role='button'], [role='link'], [role='checkbox'], [role='menuitem']");
+  return Boolean(element && element.tagName.toLowerCase() !== "tr");
 }
 
 function PromptPreviewDialog({

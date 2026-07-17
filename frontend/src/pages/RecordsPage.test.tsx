@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -361,20 +361,43 @@ describe("RecordsPage master-detail workspace", () => {
 
     expect(await screen.findByRole("region", { name: "Selected record details" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "Condensed records table" })).toBeInTheDocument();
-    expect(screen.getByText("ID")).toBeInTheDocument();
+    expect(screen.getByText("Identifier")).toBeInTheDocument();
     expect(screen.getByText("Year")).toBeInTheDocument();
     expect(screen.getByText("Age")).toBeInTheDocument();
     expect(screen.getByText("Sex")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
     expect(screen.queryByText("Create Record")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deleted Records" })).not.toBeInTheDocument();
     expect(screen.queryByText("Export CSV")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit record JHR-0042" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete record JHR-0042" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "View record JHR-0042" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "View record JHR-0042" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open record JHR-0042" })).toBeInTheDocument();
     expect(screen.getByText("JHR-0042")).toBeInTheDocument();
     expect(screen.getByText("(selected)")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Back to Records" })).toBeInTheDocument();
     expect(api.record).toHaveBeenCalledWith("record-42");
+  });
+
+  it("opens records from clickable condensed rows with mouse and keyboard", async () => {
+    renderRecords();
+
+    fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
+    await screen.findByRole("region", { name: "Selected record details" });
+    const selectedRow = screen.getByRole("button", { name: "Open record JHR-0042" });
+    fireEvent.click(selectedRow);
+    await waitFor(() => expect(api.record).toHaveBeenCalledTimes(1));
+
+    const nextRow = screen.getByRole("button", { name: "Open record JHR-0043" });
+    fireEvent.click(nextRow);
+    expect(await screen.findByRole("heading", { name: "JHR-0043" })).toBeInTheDocument();
+    expect(screen.getByText("(selected)")).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Open record JHR-0042" }), { key: "Enter" });
+    expect(await screen.findByRole("heading", { name: "JHR-0042" })).toBeInTheDocument();
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Open record JHR-0043" }), { key: " " });
+    expect(await screen.findByRole("heading", { name: "JHR-0043" })).toBeInTheDocument();
   });
 
   it("restores the full table and toolbar when Back to Records is clicked", async () => {
@@ -382,6 +405,7 @@ describe("RecordsPage master-detail workspace", () => {
 
     fireEvent.change(await screen.findByLabelText("Search"), { target: { value: "JHR" } });
     fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
+    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Back to Records" }));
 
     expect(await screen.findByText("Create Record")).toBeInTheDocument();
@@ -390,6 +414,7 @@ describe("RecordsPage master-detail workspace", () => {
     expect(screen.getByRole("button", { name: "Edit record JHR-0042" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete record JHR-0042" })).toBeInTheDocument();
     expect(screen.getByLabelText("Search")).toHaveValue("JHR");
+    expect(api.records).toHaveBeenLastCalledWith({ page: 1, pageSize: 25, search: "JHR" });
   });
 
   it("opens Edit inside the right panel, saves, and returns to View mode", async () => {
@@ -443,7 +468,7 @@ describe("RecordsPage master-detail workspace", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Edit record JHR-0042" }));
     fireEvent.change(await screen.findByLabelText("Age"), { target: { value: "45" } });
-    fireEvent.click(screen.getByRole("button", { name: "View record JHR-0043" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open record JHR-0043" }));
 
     expect(screen.getByRole("dialog", { name: "You have unsaved changes." })).toBeInTheDocument();
     expect(api.record).not.toHaveBeenCalledWith("record-43");
@@ -452,7 +477,7 @@ describe("RecordsPage master-detail workspace", () => {
     expect(screen.getByLabelText("Age")).toHaveValue("45");
     expect(screen.getByRole("region", { name: "Edit selected record" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "View record JHR-0043" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open record JHR-0043" }));
     fireEvent.click(screen.getByRole("button", { name: "Discard and Open" }));
 
     await waitFor(() => expect(api.record).toHaveBeenCalledWith("record-43"));
@@ -461,6 +486,28 @@ describe("RecordsPage master-detail workspace", () => {
     expect(await screen.findByRole("heading", { name: "JHR-0043" })).toBeInTheDocument();
     expect(await screen.findByRole("region", { name: "Selected record details" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Back to Records" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Open record JHR-0043" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("keeps pagination controls inside the records pane and preserves rows per page between modes", async () => {
+    renderRecords();
+
+    const recordsRegion = await screen.findByRole("region", { name: "Records list" });
+    expect(within(recordsRegion).getByText("Rows per page:")).toBeInTheDocument();
+    fireEvent.mouseDown(within(recordsRegion).getByRole("combobox", { name: "Rows per page:" }));
+    fireEvent.click(await screen.findByRole("option", { name: "10" }));
+    await waitFor(() => expect(api.records).toHaveBeenLastCalledWith({ page: 1, pageSize: 10, search: "" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "View record JHR-0042" }));
+    const condensedRegion = await screen.findByRole("region", { name: "Condensed records list" });
+    expect(within(condensedRegion).getByText("Rows:")).toBeInTheDocument();
+    expect(within(condensedRegion).getByRole("combobox", { name: "Rows:" })).toHaveTextContent("10");
+    expect(screen.queryByLabelText("Search")).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Back to Records" }));
+    const restoredRegion = await screen.findByRole("region", { name: "Records list" });
+    expect(screen.getByLabelText("Search")).toHaveValue("");
+    expect(within(restoredRegion).getByRole("combobox", { name: "Rows per page:" })).toHaveTextContent("10");
   });
 
   it("uses panel delete confirmation and closes the split workspace after deletion", async () => {

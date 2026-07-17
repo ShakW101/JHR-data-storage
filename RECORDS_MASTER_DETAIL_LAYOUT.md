@@ -27,13 +27,12 @@ On narrow screens the panes stack so neither side becomes unusably narrow.
 
 In split-screen mode, the left table shows only:
 
-- ID
+- Identifier
 - Year
 - Age
 - Sex
-- View
 
-The condensed table intentionally hides Edit, Delete, PDF, AI, and row-menu actions. Each row still has an explicit record-specific View button, such as `View record JHR-0042`.
+The condensed table intentionally hides View, Edit, Delete, PDF, AI, and row-menu actions. The entire row is the record-opening control. Click a row, or focus it and press Enter or Space, to open that record in the right panel.
 
 The selected row is marked with row selection, a left border, bold identifier text, and visible `(selected)` text.
 
@@ -46,8 +45,13 @@ While split-screen mode is active, page-level actions unrelated to the current s
 - Export CSV
 - Copy AI Prompt
 - Preview AI Prompt
+- Search
 
-Search and pagination remain available for the left-side list.
+The search state remains active while hidden. Pagination remains available inside the left-side list.
+
+## Pagination
+
+The Records pagination footer belongs to the table container. In normal mode it spans the full table width. In split-screen mode it stays inside the left condensed-table pane and uses compact labels, such as `Rows:`, to avoid spilling under the right-side record panel.
 
 ## Record view panel
 
@@ -67,7 +71,7 @@ Cancel discards unsaved changes only after confirmation when the form is dirty. 
 
 ## Dirty-edit protection
 
-If the user edits a record and then clicks another row's View button, the application shows:
+If the user edits a record and then clicks another condensed record row, the application shows:
 
 ```text
 You have unsaved changes.
@@ -103,8 +107,10 @@ Frontend tests cover:
 
 - Full-table mode and toolbar visibility
 - Split-screen mode
-- Condensed columns and View-only row actions
+- Condensed clickable-row columns with no row actions
 - Selected-row state
+- Hidden search with preserved search state
+- Left-pane compact pagination
 - Back behavior and toolbar restoration
 - Edit-in-panel behavior
 - Save returning to View mode
