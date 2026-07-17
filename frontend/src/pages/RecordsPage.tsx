@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Link as RouterLink } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Alert,
@@ -33,12 +33,15 @@ import DownloadIcon from "@mui/icons-material/Download";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 
 import { api } from "../api/client";
+import { RecordDeleteConfirmDialog } from "../components/RecordDeleteConfirmDialog";
 import { useFields } from "../api/queries";
 import { formatValue } from "../dynamic-fields/valueFormatting";
-import type { GeneratedExtractionPrompt } from "../types/records";
+import type { GeneratedExtractionPrompt, RecordListItem } from "../types/records";
 
 export function RecordsPage() {
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [search, setSearch] = useState("");
@@ -47,7 +50,17 @@ export function RecordsPage() {
   const [promptError, setPromptError] = useState<string | null>(null);
   const [promptPreview, setPromptPreview] = useState<GeneratedExtractionPrompt | null>(null);
   const [promptDialogOpen, setPromptDialogOpen] = useState(false);
+  const [pendingDeleteRecord, setPendingDeleteRecord] = useState<RecordListItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const fieldsQuery = useFields(true);
+
+  useEffect(() => {
+    const state = location.state as { message?: unknown } | null;
+    if (!state?.message) return;
+    setMessage(String(state.message));
+    navigate(`${location.pathname}${location.search}`, { replace: true, state: null });
+  }, [location.pathname, location.search, location.state, navigate]);
+
   const recordsQuery = useQuery({
     queryKey: ["records", page, pageSize, search, includeDeleted],
     queryFn: () => api.records({ page: page + 1, pageSize, search, includeDeleted }),
@@ -57,8 +70,16 @@ export function RecordsPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["records"] }),
   });
   const deleteMutation = useMutation({
-    mutationFn: api.softDeleteRecord,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["records"] }),
+    mutationFn: (record: RecordListItem) => api.softDeleteRecord(record.id),
+    onSuccess: (_record, deletedRecord) => {
+      setMessage(`Record ${deletedRecord.record_identifier} removed from active records.`);
+      setDeleteError(null);
+      setPendingDeleteRecord(null);
+      queryClient.invalidateQueries({ queryKey: ["records"] });
+    },
+    onError: (error) => {
+      setDeleteError(errorMessage(error, "The record could not be deleted. Please try again."));
+    },
   });
   const promptMutation = useMutation({
     mutationFn: api.extractionPrompt,
@@ -157,24 +178,30 @@ export function RecordsPage() {
                 ))}
                 <TableCell align="right">
                   <Tooltip title="View">
-                    <IconButton component={RouterLink} to={`/records/${record.id}`}>
+                    <IconButton aria-label={`View record ${record.record_identifier}`} component={RouterLink} to={`/records/${record.id}`}>
                       <VisibilityIcon />
                     </IconButton>
                   </Tooltip>
                   <Tooltip title="Edit">
-                    <IconButton component={RouterLink} to={`/records/${record.id}/edit`}>
+                    <IconButton aria-label={`Edit record ${record.record_identifier}`} component={RouterLink} to={`/records/${record.id}/edit`}>
                       <EditIcon />
                     </IconButton>
                   </Tooltip>
                   {record.is_deleted ? (
                     <Tooltip title="Restore">
-                      <IconButton onClick={() => restoreMutation.mutate(record.id)}>
+                      <IconButton aria-label={`Restore record ${record.record_identifier}`} onClick={() => restoreMutation.mutate(record.id)}>
                         <RestoreIcon />
                       </IconButton>
                     </Tooltip>
                   ) : (
-                    <Tooltip title="Soft delete">
-                      <IconButton onClick={() => deleteMutation.mutate(record.id)}>
+                    <Tooltip title="Delete">
+                      <IconButton
+                        aria-label={`Delete record ${record.record_identifier}`}
+                        onClick={() => {
+                          setDeleteError(null);
+                          setPendingDeleteRecord(record);
+                        }}
+                      >
                         <DeleteOutlineIcon />
                       </IconButton>
                     </Tooltip>
@@ -205,6 +232,21 @@ export function RecordsPage() {
           await navigator.clipboard.writeText(promptPreview.prompt);
           setMessage("AI extraction prompt copied to the clipboard.");
           setPromptError(null);
+        }}
+      />
+      <RecordDeleteConfirmDialog
+        open={Boolean(pendingDeleteRecord)}
+        recordIdentifier={pendingDeleteRecord?.record_identifier}
+        isDeleting={deleteMutation.isPending}
+        error={deleteError}
+        onCancel={() => {
+          if (deleteMutation.isPending) return;
+          setPendingDeleteRecord(null);
+          setDeleteError(null);
+        }}
+        onConfirm={() => {
+          if (!pendingDeleteRecord || deleteMutation.isPending) return;
+          deleteMutation.mutate(pendingDeleteRecord);
         }}
       />
     </Stack>

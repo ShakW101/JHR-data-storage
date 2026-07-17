@@ -62,8 +62,11 @@ def update(record_id: UUID, payload: RecordUpdate, db: Session = Depends(get_db)
 
 @router.post("/{record_id}/soft-delete", response_model=RecordDetail)
 def soft_delete(record_id: UUID, db: Session = Depends(get_db)):
-    record_service.soft_delete_record(db, record_id)
-    return _detail(db, record_id)
+    try:
+        record_service.soft_delete_record(db, record_id)
+        return _detail(db, record_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail={"error_code": "record_not_found", "message": str(exc)}) from exc
 
 
 @router.post("/{record_id}/restore", response_model=RecordDetail)

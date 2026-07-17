@@ -1,19 +1,25 @@
-import { Link as RouterLink, useLocation, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link as RouterLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, Box, Button, LinearProgress, Stack, Typography } from "@mui/material";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import EditIcon from "@mui/icons-material/Edit";
 import HistoryIcon from "@mui/icons-material/History";
 
 import { api } from "../api/client";
 import { useFields } from "../api/queries";
 import { PdfControls } from "../components/PdfControls";
+import { RecordDeleteConfirmDialog } from "../components/RecordDeleteConfirmDialog";
 import { formatValue } from "../dynamic-fields/valueFormatting";
 import type { FieldDefinition } from "../types/metadata";
 
 export function RecordDetailPage() {
   const { id = "" } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const fieldsQuery = useFields(true);
   const recordQuery = useQuery({ queryKey: ["record", id], queryFn: () => api.record(id), enabled: Boolean(id) });
   const updatePdf = useMutation({
@@ -23,6 +29,21 @@ export function RecordDetailPage() {
   const clearPdf = useMutation({
     mutationFn: () => api.clearPdf(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["record", id] }),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: () => api.softDeleteRecord(id),
+    onSuccess: (deletedRecord) => {
+      setDeleteDialogOpen(false);
+      setDeleteError(null);
+      queryClient.invalidateQueries({ queryKey: ["records"] });
+      queryClient.invalidateQueries({ queryKey: ["record", id] });
+      navigate("/records", {
+        state: { message: `Record ${deletedRecord.record_identifier} removed from active records.` },
+      });
+    },
+    onError: (error) => {
+      setDeleteError(errorMessage(error, "The record could not be deleted. Please try again."));
+    },
   });
 
   const record = recordQuery.data;
@@ -58,6 +79,18 @@ export function RecordDetailPage() {
             <Button component={RouterLink} to={`/records/${record.id}/audit`} startIcon={<HistoryIcon />}>
               Audit
             </Button>
+            {!record.is_deleted && (
+              <Button
+                color="error"
+                startIcon={<DeleteOutlineIcon />}
+                onClick={() => {
+                  setDeleteError(null);
+                  setDeleteDialogOpen(true);
+                }}
+              >
+                Delete
+              </Button>
+            )}
           </Stack>
           <PdfControls
             recordIdentifier={record.record_identifier}
@@ -82,6 +115,21 @@ export function RecordDetailPage() {
               </Box>
             </Stack>
           ))}
+          <RecordDeleteConfirmDialog
+            open={deleteDialogOpen}
+            recordIdentifier={record.record_identifier}
+            isDeleting={deleteMutation.isPending}
+            error={deleteError}
+            onCancel={() => {
+              if (deleteMutation.isPending) return;
+              setDeleteDialogOpen(false);
+              setDeleteError(null);
+            }}
+            onConfirm={() => {
+              if (deleteMutation.isPending) return;
+              deleteMutation.mutate();
+            }}
+          />
         </>
       )}
     </Stack>
@@ -111,4 +159,11 @@ function groupFieldsForDetails(fields: FieldDefinition[], values: Record<string,
       fields: [...group.fields].sort((a, b) => a.display_order - b.display_order || a.display_name.localeCompare(b.display_name)),
     }))
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  const detail = (error as { detail?: unknown })?.detail;
+  if (detail && typeof detail === "object" && "message" in detail) return String((detail as { message: unknown }).message);
+  if (typeof detail === "string") return detail;
+  return fallback;
 }

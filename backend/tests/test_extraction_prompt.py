@@ -3,7 +3,7 @@ import re
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.ai.exceptions import ExtractionPromptMetadataIncomplete
@@ -14,6 +14,7 @@ from app.ai.metadata_revision import get_metadata_revision
 from app.database.session import engine
 from app.models.audit import MetadataChangeLog
 from app.models.metadata import FieldGroup, FieldType
+from app.models.settings import AIPromptSettings
 from app.schemas.metadata import (
     FieldDefinitionCreate,
     FieldDefinitionCreateWithOptions,
@@ -86,6 +87,8 @@ def option(value: str, description: str, label: str | None = None, order: int = 
 
 
 def make_prompt_metadata(db: Session):
+    db.execute(delete(AIPromptSettings))
+    db.flush()
     ensure_existing_metadata_complete_for_test(db)
     demographics = group(db, "Prompt Demographics", 9001)
     treatment = group(db, "Prompt Treatment", 9002)
