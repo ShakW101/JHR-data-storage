@@ -144,7 +144,7 @@ def ensure_existing_metadata_complete_for_test(db: Session) -> None:
 
 
 def extract_json_template(prompt: str) -> dict:
-    match = re.search(r"Use this structure:\n\n(?P<json>\{.*?\})\n\nReplace each null", prompt, re.S)
+    match = re.search(r"Use this structure:\n\n(?P<json>\{.*?\})\n\nFor every identified case", prompt, re.S)
     assert match is not None
     return json.loads(match.group("json"))
 
@@ -156,9 +156,15 @@ def test_prompt_contains_three_parts_and_canonical_rules(db: Session):
 
     assert prompt.startswith(EXTRACTION_PROMPT_INTRODUCTION)
     assert "Return only one valid JSON object." in prompt
+    assert "zero, one, or multiple patients or cases" in prompt
+    assert "Do not merge clearly distinct patients" in prompt
+    assert "Do not split one patient into multiple case objects" in prompt
+    assert "Order the returned case objects" in prompt
+    assert "number_of_cases" in prompt
+    assert "cases" in prompt
     assert "Markdown" in prompt
     assert "Do not guess." in prompt
-    assert "Every field key listed below must appear exactly once" in prompt
+    assert "Every field key listed below must appear exactly once inside every case object" in prompt
     assert "Category meanings apply only to the field under which they are listed." in prompt
     assert 'The value 30 must remain "30" and must never become "3".' in prompt
     assert "Return a string in YYYY-MM-DD format." in prompt
@@ -173,9 +179,11 @@ def test_prompt_contains_three_parts_and_canonical_rules(db: Session):
     assert "Display label: Yes label" in prompt
     assert "## Required JSON structure" in prompt
     template = extract_json_template(prompt)
-    assert category_a.field_key in template
-    assert category_b.field_key in template
-    assert all(value is None for value in template.values())
+    assert set(template) == {"number_of_cases", "cases"}
+    assert template["number_of_cases"] == 1
+    assert category_a.field_key in template["cases"][0]
+    assert category_b.field_key in template["cases"][0]
+    assert all(value is None for value in template["cases"][0].values())
 
 
 def test_prompt_json_template_uses_dynamic_active_field_keys(db: Session):
@@ -183,14 +191,14 @@ def test_prompt_json_template_uses_dynamic_active_field_keys(db: Session):
     generated = prompt_service().get_prompt(db)
     template = extract_json_template(generated.prompt)
 
-    assert category_a.field_key in template
+    assert category_a.field_key in template["cases"][0]
     assert "not_a_real_static_example_key" not in template
-    assert list(template).count(category_a.field_key) == 1
+    assert list(template["cases"][0]).count(category_a.field_key) == 1
 
     metadata_service.update_field_definition(db, category_a.id, FieldDefinitionUpdate(is_active=False))
     regenerated = prompt_service().get_prompt(db)
     updated_template = extract_json_template(regenerated.prompt)
-    assert category_a.field_key not in updated_template
+    assert category_a.field_key not in updated_template["cases"][0]
 
 
 def test_prompt_is_deterministic_and_cache_reuses_memory(db: Session):

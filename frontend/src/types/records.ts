@@ -180,7 +180,8 @@ export interface ExtractionUsage {
 
 export interface RecordExtractionResult {
   status: "success" | "completed_with_warnings" | string;
-  values: Record<string, unknown>;
+  number_of_cases: number;
+  cases: Record<string, unknown>[];
   warnings: ExtractionFieldWarning[];
   metadata_revision: number;
   prompt_sha256: string;

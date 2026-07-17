@@ -115,10 +115,13 @@ const fields: FieldDefinition[] = [
 
 const extractionResult: RecordExtractionResult = {
   status: "success",
-  values: {
-    age: "30",
-    sex: "M",
-  },
+  number_of_cases: 1,
+  cases: [
+    {
+      age: "30",
+      sex: "M",
+    },
+  ],
   warnings: [],
   metadata_revision: 3,
   prompt_sha256: "abc123",
@@ -190,6 +193,7 @@ describe("RecordCreatePage AI extraction", () => {
     expect(api.storePdf).not.toHaveBeenCalled();
     expect(await screen.findByDisplayValue("30")).toBeInTheDocument();
     expect(screen.getByText(/AI suggestions applied for review/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Case 1 of/i)).not.toBeInTheDocument();
   });
 
   it("preserves number strings and stores the selected PDF only after save", async () => {
@@ -213,6 +217,142 @@ describe("RecordCreatePage AI extraction", () => {
       ),
     );
     expect(api.storePdf).toHaveBeenCalledWith("record-1", file);
+  });
+
+  it("shows a zero-case dialog and keeps manual entry possible", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.extractRecordFromPdf).mockResolvedValue({
+      ...extractionResult,
+      number_of_cases: 0,
+      cases: [],
+    });
+    renderPage();
+    const file = new File(["%PDF-1.7\ncase"], "case.pdf", { type: "application/pdf" });
+
+    await user.upload(await screen.findByLabelText(/choose pdf file/i), file);
+    await user.type(await screen.findByLabelText("Age"), "45");
+    await user.click(screen.getByRole("button", { name: /extract data with ai/i }));
+
+    expect(await screen.findByRole("dialog", { name: "No cases found" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue("45")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Save and Next/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Ready for AI extraction/i)).toBeInTheDocument();
+  });
+
+  it("reviews multiple cases one at a time with Save and Next and Discard and Next", async () => {
+    const user = userEvent.setup();
+    const file = new File(["%PDF-1.7\ncase"], "case.pdf", { type: "application/pdf" });
+    const firstRecord = { ...createdRecord, id: "record-1", record_identifier: "JHR-0001" };
+    const thirdRecord = { ...createdRecord, id: "record-3", record_identifier: "JHR-0002" };
+    vi.mocked(api.createRecord).mockResolvedValueOnce(firstRecord).mockResolvedValueOnce(thirdRecord);
+    vi.mocked(api.extractRecordFromPdf).mockResolvedValue({
+      ...extractionResult,
+      number_of_cases: 3,
+      cases: [
+        { age: "30", sex: "M" },
+        { age: "40", sex: "M" },
+        { age: "50", sex: "M" },
+      ],
+    });
+    renderPage();
+
+    await user.upload(await screen.findByLabelText(/choose pdf file/i), file);
+    await user.click(screen.getByRole("button", { name: /extract data with ai/i }));
+
+    expect(await screen.findByRole("dialog", { name: "Multiple cases found" })).toHaveTextContent("3 cases");
+    expect(screen.queryByDisplayValue("30")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Multiple cases found" })).not.toBeInTheDocument());
+
+    expect(await screen.findByText("Case 1 of 3")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("30")).toBeInTheDocument();
+    await user.clear(screen.getByLabelText("Age"));
+    await user.type(screen.getByLabelText("Age"), "31");
+    await user.click(screen.getByRole("button", { name: "Save and Next" }));
+
+    await waitFor(() =>
+      expect(api.createRecord).toHaveBeenCalledWith(
+        expect.arrayContaining([expect.objectContaining({ field_key: "age", value: "31" })]),
+        {
+          ai_metadata_revision: 3,
+          ai_model: "gpt-5.4",
+          ai_prompt_sha256: "abc123",
+        },
+      ),
+    );
+    expect(api.storePdf).toHaveBeenCalledWith("record-1", file);
+    expect(await screen.findByText("Case 2 of 3")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("40")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Discard and Next" }));
+    expect(api.createRecord).toHaveBeenCalledTimes(1);
+    expect(api.storePdf).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Case 3 of 3")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("50")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save and Next" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard and Next" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^save$/i }));
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(2));
+    expect(api.storePdf).toHaveBeenLastCalledWith("record-3", file);
+  });
+
+  it("removing a PDF preserves the extracted multi-case queue but later saves without a PDF", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.extractRecordFromPdf).mockResolvedValue({
+      ...extractionResult,
+      number_of_cases: 2,
+      cases: [
+        { age: "30", sex: "M" },
+        { age: "40", sex: "M" },
+      ],
+    });
+    renderPage();
+    const file = new File(["%PDF-1.7\ncase"], "case.pdf", { type: "application/pdf" });
+
+    await user.upload(await screen.findByLabelText(/choose pdf file/i), file);
+    await user.click(screen.getByRole("button", { name: /extract data with ai/i }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Multiple cases found" })).not.toBeInTheDocument());
+    const removePdf = screen.getAllByRole("button", { name: "Remove PDF" }).find((button) => !button.hasAttribute("disabled"));
+    expect(removePdf).toBeDefined();
+    await user.click(removePdf!);
+
+    expect(screen.getByText("Case 1 of 2")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save and Next" }));
+
+    await waitFor(() => expect(api.createRecord).toHaveBeenCalledTimes(1));
+    expect(api.storePdf).not.toHaveBeenCalled();
+    expect(await screen.findByText("Case 2 of 2")).toBeInTheDocument();
+  });
+
+  it("selecting a different PDF clears old extracted case data immediately", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.extractRecordFromPdf).mockResolvedValue({
+      ...extractionResult,
+      number_of_cases: 2,
+      cases: [
+        { age: "30", sex: "M" },
+        { age: "40", sex: "M" },
+      ],
+    });
+    renderPage();
+    const firstFile = new File(["%PDF-1.7\ncase"], "case.pdf", { type: "application/pdf" });
+    const secondFile = new File(["%PDF-1.7\nnew"], "new.pdf", { type: "application/pdf" });
+
+    const input = await screen.findByLabelText(/choose pdf file/i);
+    await user.upload(input, firstFile);
+    await user.click(screen.getByRole("button", { name: /extract data with ai/i }));
+    await user.click(await screen.findByRole("button", { name: "Continue" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Multiple cases found" })).not.toBeInTheDocument());
+    expect(await screen.findByDisplayValue("30")).toBeInTheDocument();
+
+    await user.upload(input, secondFile);
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Multiple cases found" })).not.toBeInTheDocument());
+    expect(screen.queryByText("Case 1 of 2")).not.toBeInTheDocument();
+    expect(screen.queryByDisplayValue("30")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^save$/i })).toBeInTheDocument();
   });
 
   it("shows configuration guidance and does not call extraction without a key", async () => {

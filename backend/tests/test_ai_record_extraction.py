@@ -15,6 +15,7 @@ from app.ai.config import (
     AI_EXTRACTION_MODEL,
     AI_EXTRACTION_PDF_DETAIL,
     AI_EXTRACTION_REASONING_EFFORT,
+    MAX_AI_EXTRACTED_CASES,
 )
 from app.ai.exceptions import AIExtractionError
 from app.ai.extraction_metadata import ExtractionCategoryOption, ExtractionField, ExtractionGroup, ExtractionMetadata
@@ -270,12 +271,17 @@ def test_schema_builder_creates_strict_nullable_field_specific_schema():
     schema = ExtractionSchemaBuilder().build(metadata)
 
     assert schema["additionalProperties"] is False
-    assert schema["required"] == ["text_field", "number_field", "date_field", "bool_field", "category_field"]
-    assert schema["properties"]["number_field"]["anyOf"][0]["type"] == "string"
-    assert schema["properties"]["number_field"]["anyOf"][0]["pattern"] == r"^-?\d+(?:\.\d+)?$"
-    assert schema["properties"]["category_field"]["anyOf"][0]["enum"] == ["Yes", "NM"]
-    assert schema["properties"]["bool_field"]["anyOf"][0]["type"] == "boolean"
-    assert schema["properties"]["date_field"]["anyOf"][0]["pattern"] == r"^\d{4}-\d{2}-\d{2}$"
+    assert schema["required"] == ["number_of_cases", "cases"]
+    assert schema["properties"]["number_of_cases"]["minimum"] == 0
+    assert schema["properties"]["number_of_cases"]["maximum"] == MAX_AI_EXTRACTED_CASES
+    case_schema = schema["properties"]["cases"]["items"]
+    assert case_schema["additionalProperties"] is False
+    assert case_schema["required"] == ["text_field", "number_field", "date_field", "bool_field", "category_field"]
+    assert case_schema["properties"]["number_field"]["anyOf"][0]["type"] == "string"
+    assert case_schema["properties"]["number_field"]["anyOf"][0]["pattern"] == r"^-?\d+(?:\.\d+)?$"
+    assert case_schema["properties"]["category_field"]["anyOf"][0]["enum"] == ["Yes", "NM"]
+    assert case_schema["properties"]["bool_field"]["anyOf"][0]["type"] == "boolean"
+    assert case_schema["properties"]["date_field"]["anyOf"][0]["pattern"] == r"^\d{4}-\d{2}-\d{2}$"
 
 
 @pytest.mark.anyio
@@ -286,18 +292,24 @@ async def test_record_extraction_uses_prompt_schema_openai_file_and_deletes_remo
         "If both male and female patients are described together, use the configured combined-sex category.",
     )
     output = {
-        metadata.fields[0].field_key: "30",
-        metadata.fields[1].field_key: "2026-07-16",
-        metadata.fields[2].field_key: "Yes",
+        "number_of_cases": 1,
+        "cases": [
+            {
+                metadata.fields[0].field_key: "30",
+                metadata.fields[1].field_key: "2026-07-16",
+                metadata.fields[2].field_key: "Yes",
+            }
+        ],
     }
     service, client = make_service(db, metadata, output)
     expected_prompt = service.prompt_service.get_prompt(db)
 
     result = await service.extract(db, pdf=upload_pdf(), client_extraction_id="request-1")
 
-    assert result.values[metadata.fields[0].field_key] == "30"
-    assert result.values[metadata.fields[1].field_key] == "2026-07-16"
-    assert result.values[metadata.fields[2].field_key] == "Yes"
+    assert result.number_of_cases == 1
+    assert result.cases[0][metadata.fields[0].field_key] == "30"
+    assert result.cases[0][metadata.fields[1].field_key] == "2026-07-16"
+    assert result.cases[0][metadata.fields[2].field_key] == "Yes"
     assert client.files.created[0]["purpose"] == "user_data"
     assert client.files.deleted == ["file-test"]
     response_request = client.responses.created[0]
@@ -310,6 +322,8 @@ async def test_record_extraction_uses_prompt_schema_openai_file_and_deletes_remo
     assert response_request["input"][0]["content"][0]["detail"] == AI_EXTRACTION_PDF_DETAIL
     assert response_request["input"][0]["content"][1]["text"] == expected_prompt.prompt
     assert "Return only one valid JSON object." in response_request["input"][0]["content"][1]["text"]
+    assert "number_of_cases" in response_request["input"][0]["content"][1]["text"]
+    assert "cases" in response_request["input"][0]["content"][1]["text"]
     assert "Researcher-specific extraction instructions" in response_request["input"][0]["content"][1]["text"]
     assert "combined-sex category" in response_request["input"][0]["content"][1]["text"]
     assert "combined-sex category" not in str(response_request["text"]["format"]["schema"])
@@ -320,7 +334,7 @@ async def test_record_extraction_uses_prompt_schema_openai_file_and_deletes_remo
 @pytest.mark.anyio
 async def test_invalid_pdf_is_rejected_before_openai_upload(db: Session):
     metadata = create_test_fields(db)
-    service, client = make_service(db, metadata, {metadata.fields[0].field_key: "30"})
+    service, client = make_service(db, metadata, {"number_of_cases": 0, "cases": []})
 
     with pytest.raises(AIExtractionError) as exc:
         await service.extract(db, pdf=upload_pdf("bad.pdf", b"not a pdf"))
@@ -348,21 +362,54 @@ async def test_missing_api_key_blocks_before_openai_upload(db: Session):
 
 
 @pytest.mark.anyio
-async def test_invalid_openai_values_return_warnings_without_corrupting_valid_numbers(db: Session):
+async def test_invalid_openai_values_are_rejected_without_corrupting_valid_numbers(db: Session):
     metadata = create_test_fields(db)
     output = {
-        metadata.fields[0].field_key: "120",
-        metadata.fields[1].field_key: "2026-02-31",
-        metadata.fields[2].field_key: "Maybe",
-        "unknown": "ignored",
+        "number_of_cases": 1,
+        "cases": [
+            {
+                metadata.fields[0].field_key: "120",
+                metadata.fields[1].field_key: "2026-02-31",
+                metadata.fields[2].field_key: "Maybe",
+            }
+        ],
     }
     service, _client = make_service(db, metadata, output)
 
+    with pytest.raises(AIExtractionError) as exc:
+        await service.extract(db, pdf=upload_pdf())
+
+    assert exc.value.code == "AI_EXTRACTION_RESPONSE_INVALID"
+    assert "valid calendar date" in str(exc.value)
+
+
+@pytest.mark.anyio
+async def test_zero_case_response_is_accepted(db: Session):
+    metadata = create_test_fields(db)
+    service, _client = make_service(db, metadata, {"number_of_cases": 0, "cases": []})
+
     result = await service.extract(db, pdf=upload_pdf())
 
-    assert result.status == "completed_with_warnings"
-    assert result.values[metadata.fields[0].field_key] == "120"
-    assert result.values[metadata.fields[1].field_key] is None
-    assert result.values[metadata.fields[2].field_key] is None
-    codes = {warning.code for warning in result.warnings}
-    assert {"INVALID_DATE", "INVALID_CATEGORY", "UNKNOWN_FIELD"} <= codes
+    assert result.number_of_cases == 0
+    assert result.cases == []
+
+
+@pytest.mark.anyio
+async def test_count_mismatch_and_too_many_cases_are_rejected(db: Session):
+    metadata = create_test_fields(db)
+    first_case = {field.field_key: None for field in metadata.fields}
+
+    mismatch_service, _client = make_service(db, metadata, {"number_of_cases": 2, "cases": [first_case]})
+    with pytest.raises(AIExtractionError) as mismatch:
+        await mismatch_service.extract(db, pdf=upload_pdf())
+    assert mismatch.value.code == "AI_EXTRACTION_RESPONSE_INVALID"
+
+    too_many_service, _client = make_service(
+        db,
+        metadata,
+        {"number_of_cases": MAX_AI_EXTRACTED_CASES + 1, "cases": []},
+    )
+    with pytest.raises(AIExtractionError) as too_many:
+        await too_many_service.extract(db, pdf=upload_pdf())
+    assert too_many.value.code == "AI_EXTRACTION_RESPONSE_INVALID"
+    assert "more cases" in str(too_many.value)

@@ -28,6 +28,7 @@ export interface DynamicRecordFormHandle {
     values: Record<string, unknown>,
     options?: { preserveDirty?: boolean },
   ) => ApplyFieldValuesResult;
+  resetToValues: (values?: Record<string, unknown>) => void;
 }
 
 export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(function DynamicRecordForm(
@@ -45,7 +46,7 @@ export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(func
     return result;
   }, [fields, initialValues]);
 
-  const { control, handleSubmit, formState, getValues, setValue } = useForm<Record<string, unknown>>({ defaultValues, values: defaultValues });
+  const { control, handleSubmit, formState, getValues, reset, setValue } = useForm<Record<string, unknown>>({ defaultValues, values: defaultValues });
   const groups = groupFields(fields.filter((field) => field.is_active));
 
   useEffect(() => {
@@ -73,8 +74,17 @@ export const DynamicRecordForm = forwardRef<DynamicRecordFormHandle, Props>(func
         }
         return { applied, skipped };
       },
+      resetToValues(values = {}) {
+        const nextValues: Record<string, unknown> = {};
+        for (const field of fields.filter((item) => item.is_active)) {
+          nextValues[field.field_key] =
+            field.field_key in values ? valueForForm(field, values[field.field_key]) : emptyValueForField(field);
+        }
+        setApiErrors({});
+        reset(nextValues);
+      },
     }),
-    [fields, formState.dirtyFields, getValues, setValue],
+    [fields, formState.dirtyFields, getValues, reset, setValue],
   );
 
   async function submit(values: Record<string, unknown>) {

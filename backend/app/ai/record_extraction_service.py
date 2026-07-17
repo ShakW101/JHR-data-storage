@@ -127,20 +127,30 @@ class RecordExtractionService:
             raw = self._parse_response(response)
             validated = self.response_validator.validate(db, raw, metadata)
             usage = _extract_usage(response)
-            populated_count = sum(value is not None for value in validated.values.values())
+            populated_count = sum(
+                value is not None
+                for case in validated.cases
+                for value in case.values()
+            )
+            total_values = len(validated.cases) * metadata.field_count
             warning_count = len(validated.warnings)
             status = "completed_with_warnings" if warning_count else "success"
+            completion_action = {
+                0: "ai_extraction_completed_zero_cases",
+                1: "ai_extraction_completed_one_case",
+            }.get(validated.number_of_cases, "ai_extraction_completed_multiple_cases")
             self._audit(
                 db,
-                "ai_extraction_completed_with_warnings" if warning_count else "ai_extraction_completed",
+                "ai_extraction_completed_with_warnings" if warning_count else completion_action,
                 {
                     "model": AI_EXTRACTION_MODEL,
                     "reasoning_effort": AI_EXTRACTION_REASONING_EFFORT,
                     "metadata_revision": metadata_revision,
                     "prompt_sha256": generated_prompt.prompt_sha256,
                     "field_count": metadata.field_count,
+                    "number_of_cases": validated.number_of_cases,
                     "populated_field_count": populated_count,
-                    "null_field_count": len(validated.values) - populated_count,
+                    "null_field_count": total_values - populated_count,
                     "warning_count": warning_count,
                     "usage": usage.model_dump(exclude_none=True) if usage else None,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
@@ -149,7 +159,8 @@ class RecordExtractionService:
             )
             return RecordExtractionResult(
                 status=status,
-                values=validated.values,
+                number_of_cases=validated.number_of_cases,
+                cases=validated.cases,
                 warnings=[ExtractionFieldWarning(**warning.__dict__) for warning in validated.warnings],
                 metadata_revision=metadata_revision,
                 prompt_sha256=generated_prompt.prompt_sha256,

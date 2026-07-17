@@ -62,12 +62,14 @@ AI PDF extraction is available only on the Create Record page. React holds the s
 FastAPI coordinates extraction through backend-only services:
 
 - `ExtractionPromptService` supplies the canonical cached prompt and checksum.
-- `ExtractionSchemaBuilder` builds the strict JSON Schema from active metadata.
+- `ExtractionSchemaBuilder` builds the strict JSON Schema from active metadata, including the top-level `number_of_cases` and `cases` wrapper.
 - `OpenAISettingsService` retrieves the API key from secure storage.
 - `OpenAIFileService` uploads the PDF with `purpose="user_data"`, calls Responses, and deletes the temporary OpenAI file.
-- `ExtractionResponseValidator` validates returned values against live metadata before the form is populated.
+- `ExtractionResponseValidator` validates wrapper shape, case count, case list length, per-case field keys, and returned values against live metadata before the form is populated.
 
-The Responses call uses `gpt-5.4`, medium reasoning, PDF detail `auto`, `max_output_tokens=4000`, and `store=false`. Number fields are extracted as decimal strings and validated with `Decimal` so meaningful zeros are preserved.
+The Responses call uses `gpt-5.4`, medium reasoning, PDF detail `auto`, `max_output_tokens=4000`, and `store=false`. Number fields are extracted as decimal strings and validated with `Decimal` so meaningful zeros are preserved. A PDF may return zero, one, or multiple cases, with a hard maximum of 50 cases per extraction response.
+
+The Create Record page keeps extracted case batches only in page memory. Zero-case results show a dialog and do not populate the form. One-case results load `cases[0]` into the existing form. Multi-case results are reviewed one at a time; non-final cases can be saved before advancing or discarded without creating a record. Selecting a different PDF clears the old batch and extracted form values immediately.
 
 Audit rows for extraction store only safe operational metadata such as model, reasoning effort, metadata revision, prompt SHA-256, counts, warnings, token usage, duration, and cleanup status. They do not store PDF bytes, prompt text, extracted patient values, API keys, authorization headers, or raw OpenAI responses.
 

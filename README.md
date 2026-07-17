@@ -144,7 +144,9 @@ The prompt preview itself does not send PDFs or records to OpenAI. See [AI_EXTRA
 
 The Create Record page includes an optional `Extract Data with AI` action after a PDF is selected. The selected PDF stays temporary in the browser/Tauri page state until the user explicitly clicks extraction. The backend then retrieves the secure OpenAI key, reuses the canonical prompt, builds a strict metadata-driven JSON Schema, uploads the PDF with `purpose="user_data"`, calls the Responses API with `gpt-5.4`, medium reasoning, and `store=false`, validates the structured result, and deletes the temporary OpenAI file.
 
-Valid suggestions are inserted into the unsaved form for human review. Existing manually edited values are preserved by default, and the record is not saved automatically. The selected PDF is stored in the managed PDF directory only after the reviewed record is saved successfully.
+The AI response supports zero, one, or multiple patient cases through a `number_of_cases` and `cases` wrapper. Zero cases show a no-cases dialog and populate nothing. One case behaves like the original flow. Multiple cases are reviewed one at a time with `Save and Next` and `Discard and Next` on non-final cases, while the final case uses the normal Save button.
+
+Valid suggestions are inserted into the unsaved form for human review. Existing manually edited values are preserved by default for one-case extraction, and records are not saved automatically. The selected PDF is stored in the managed PDF directory only after each reviewed case is saved successfully.
 
 See [AI_PDF_EXTRACTION.md](AI_PDF_EXTRACTION.md) for privacy, validation, audit, and smoke-test details.
 

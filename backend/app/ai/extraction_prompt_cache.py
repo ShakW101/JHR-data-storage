@@ -19,6 +19,7 @@ class ExtractionPromptCacheState:
     custom_instructions_enabled: bool = False
     custom_instructions_revision: int | None = None
     custom_instructions_sha256: str | None = None
+    prompt_format_version: int | None = None
 
 
 class ExtractionPromptCache:
@@ -34,12 +35,13 @@ class ExtractionPromptCache:
         with self._lock:
             return ExtractionPromptCacheState(**self._state.__dict__)
 
-    def is_valid_for_revision(self, revision: int) -> bool:
+    def is_valid_for_revision(self, revision: int, *, prompt_format_version: int) -> bool:
         with self._lock:
             return (
                 self._state.is_generated
                 and not self._state.regeneration_required
                 and self._state.metadata_revision == revision
+                and self._state.prompt_format_version == prompt_format_version
                 and self._state.prompt is not None
             )
 
@@ -54,6 +56,7 @@ class ExtractionPromptCache:
         custom_instructions_enabled: bool,
         custom_instructions_revision: int | None,
         custom_instructions_sha256: str | None,
+        prompt_format_version: int,
     ) -> None:
         with self._lock:
             self._state = ExtractionPromptCacheState(
@@ -67,6 +70,7 @@ class ExtractionPromptCache:
                 custom_instructions_enabled=custom_instructions_enabled,
                 custom_instructions_revision=custom_instructions_revision,
                 custom_instructions_sha256=custom_instructions_sha256,
+                prompt_format_version=prompt_format_version,
             )
 
     def invalidate(self) -> None:

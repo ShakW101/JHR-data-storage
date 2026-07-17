@@ -8,7 +8,7 @@ The generated prompt has three required parts and one optional custom-instructio
 
 Part A: canonical hardcoded introduction and extraction rules.
 
-The introduction and general extraction rules are canonical application text. They live in `backend/app/ai/extraction_prompt_builder.py` as `EXTRACTION_PROMPT_INTRODUCTION`. These rules explain JSON-only output, no Markdown, no guessing, missing-value behavior, category scoping, number formatting, date formatting, True/False output, and text output.
+The introduction and general extraction rules are canonical application text. They live in `backend/app/ai/extraction_prompt_builder.py` as `EXTRACTION_PROMPT_INTRODUCTION`. These rules explain zero/one/multiple case identification, JSON-only output, no Markdown, no guessing, missing-value behavior, category scoping, number formatting, date formatting, True/False output, and text output.
 
 Part B: dynamic metadata section.
 
@@ -16,11 +16,13 @@ The metadata section is dynamically generated from active groups, fields, and fi
 
 Part C: dynamic JSON template and canonical closing instruction.
 
-The JSON template is dynamically generated from active field keys. Every included key appears exactly once with a `null` value. When custom instructions are disabled, the closing instruction is canonical application text in `EXTRACTION_PROMPT_CLOSING_TEMPLATE`.
+The JSON template is dynamically generated as a wrapper object with `number_of_cases` and `cases`. Every included metadata field key appears exactly once inside each case object with a `null` value. When custom instructions are disabled, the closing instruction is canonical application text in `EXTRACTION_PROMPT_CLOSING_TEMPLATE`.
 
 Part D: optional researcher-specific extraction instructions.
 
 When active, custom instructions are inserted after the required JSON structure and before the final response command. The wrapper tells the model to ignore any custom instruction that changes the response format, field keys, field types, allowed categories, or JSON parseability.
+
+The prompt format version is `2`. The prompt cache includes this version so a previously generated flat-record prompt is not reused after deployment.
 
 ## Metadata Source
 
@@ -104,6 +106,8 @@ Prompt cache does not invalidate for:
 - pagination
 - unrelated settings
 
+The prompt-format version is also part of cache validity. A code release that changes the canonical response shape forces regeneration even if metadata did not change.
+
 ## API Endpoints
 
 ```text
@@ -162,8 +166,15 @@ Allowed categories:
 ## Required JSON structure
 
 {
-  "<dynamic_field_key>": null
+  "number_of_cases": 1,
+  "cases": [
+    {
+      "<dynamic_field_key>": null
+    }
+  ]
 }
+
+Ensure that number_of_cases exactly equals the number of objects in cases.
 
 Return only the completed JSON object.
 ```

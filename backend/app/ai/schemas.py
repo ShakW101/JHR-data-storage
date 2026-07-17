@@ -65,7 +65,8 @@ class ExtractionUsage(BaseModel):
 
 class RecordExtractionResult(BaseModel):
     status: str
-    values: dict[str, object | None]
+    number_of_cases: int
+    cases: list[dict[str, object | None]]
     warnings: list[ExtractionFieldWarning]
     metadata_revision: int
     prompt_sha256: str

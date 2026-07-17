@@ -32,8 +32,9 @@ def main() -> None:
                 headers={"content-type": "application/pdf"},
             )
             result = await record_extraction_service.extract(db, pdf=upload, client_extraction_id="manual-smoke-test")
-            populated = sum(value is not None for value in result.values.values())
+            populated = sum(value is not None for case in result.cases for value in case.values())
             print(f"Status: {result.status}")
+            print(f"Cases: {result.number_of_cases}")
             print(f"Model: {result.model}")
             print(f"Metadata revision: {result.metadata_revision}")
             print(f"Prompt SHA-256: {result.prompt_sha256}")

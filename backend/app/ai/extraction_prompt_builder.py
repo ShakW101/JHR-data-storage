@@ -5,13 +5,58 @@ import json
 from app.ai.extraction_metadata import ExtractionCategoryOption, ExtractionField, ExtractionGroup, ExtractionMetadata
 from app.ai.prompt_settings_service import CustomExtractionInstructions
 
+CANONICAL_PROMPT_FORMAT_VERSION = 2
+
 EXTRACTION_PROMPT_INTRODUCTION = """You are analysing a medical research PDF containing information that must be extracted into record-management software.
 
-Your task is to identify information relevant to the fields defined below and return it as one valid JSON object.
+Your task is to identify all clearly distinct patients or clinical cases described in the supplied PDF, extract information relevant to the fields defined below for each case, and return the results as one valid JSON object.
+
+A PDF may contain zero, one, or multiple patients or cases.
+
+## Identifying separate cases
+
+Determine the number of clearly distinct patients or clinical cases described in the PDF.
+
+Create a separate case object for each clearly distinct patient, person, participant, case report, or individually described clinical case.
+
+Do not merge clearly distinct patients into one case object.
+
+Do not split one patient into multiple case objects merely because the PDF describes:
+
+- Multiple clinical events
+- Multiple antibiotics
+- Several stages of illness
+- Several time points
+- Baseline findings followed by deterioration
+- More than one hospital admission
+- Different sections of the source discussing the same person
+
+When it is uncertain whether information refers to one patient or several patients, use the smallest number of cases clearly supported by the PDF.
+
+Do not invent patients or cases.
+
+Order the returned case objects according to the order in which the patients or cases are first clearly introduced in the PDF.
+
+If no identifiable patient or usable clinical case is present, return a number_of_cases value of 0 and an empty cases array.
 
 ## Response requirements
 
 Return only one valid JSON object.
+
+The top-level JSON object must contain exactly these two keys:
+
+- number_of_cases
+- cases
+
+number_of_cases must be a non-negative integer representing the exact number of distinct patient or case objects returned.
+
+cases must be a JSON array.
+
+The number of objects inside cases must exactly equal number_of_cases.
+
+If number_of_cases is 0, cases must be an empty array.
+
+If number_of_cases is 1 or greater, every item inside cases must be one complete JSON object containing every field key defined in this prompt.
 
 Do not include:
 
@@ -21,19 +66,22 @@ Do not include:
 - Code fences
 - Notes before or after the JSON
 - Citations outside the JSON
-- Any field keys that are not listed in this prompt
+- Additional top-level keys
+- Any field keys inside a case object that are not listed in this prompt
 
-Every field key listed below must appear exactly once in the returned JSON.
+Every field key listed below must appear exactly once inside every case object.
 
 Use the exact field key shown for each field.
 
-When the PDF does not contain sufficient evidence to determine a value, return null for that field, unless an allowed Category value explicitly represents missing or unmentioned information according to its description.
+When the PDF does not contain sufficient evidence to determine a value for a particular case, return null for that field in that case, unless an allowed Category value explicitly represents missing or unmentioned information according to its description.
+
+Do not copy information from one patient into another patient's case object.
 
 Do not guess.
 
 Do not infer a value merely because it is common, probable, or clinically expected.
 
-Use information only when it is supported by the supplied PDF.
+Use information only when it is supported by the supplied PDF and clearly belongs to the relevant patient or case.
 
 ## Category rules
 
@@ -43,7 +91,7 @@ For Category fields:
 - Use the exact stored value, including capitalization and spacing.
 - Category meanings apply only to the field under which they are listed.
 - Do not reuse the meaning of a category value from another field, even when both fields use values such as Yes, No, NM, Present, or Absent.
-- If none of the allowed category values is sufficiently supported, return null.
+- If none of the allowed category values is sufficiently supported for the relevant case, return null.
 - Select a missing-information category such as NM only when its description for that specific field indicates that it represents missing or unmentioned information.
 
 ## Number rules
@@ -56,14 +104,16 @@ For Number fields:
 - Do not include explanatory text.
 - Do not remove meaningful zeros.
 - The value 30 must remain "30" and must never become "3".
-- Return null when the number cannot be determined.
+- Return null when the number cannot be determined for the relevant case.
+
+The top-level number_of_cases value is the only integer number returned as a JSON number rather than a string.
 
 ## Date rules
 
 For Date fields:
 
 - Return a string in YYYY-MM-DD format.
-- Return null if the complete date cannot be determined reliably.
+- Return null if the complete date cannot be determined reliably for the relevant case.
 
 ## True/False rules
 
@@ -78,7 +128,7 @@ For Text fields:
 
 - Return a JSON string containing only the relevant extracted value.
 - Preserve meaningful spelling, punctuation, combined years, and other relevant textual information.
-- Return null when the value cannot be determined.
+- Return null when the value cannot be determined for the relevant case.
 
 The rest of this prompt lists each metadata group and explains its broader context. Under each group, it lists the fields that must be extracted.
 
@@ -100,13 +150,15 @@ EXTRACTION_PROMPT_CLOSING_TEMPLATE = """---
 
 ## Required JSON structure
 
-Return one JSON object containing every field key defined above.
+Return one wrapper JSON object containing exactly number_of_cases and cases.
 
 Use this structure:
 
 {json_template}
 
-Replace each null only when the PDF provides sufficient evidence for a valid value.
+For every identified case, replace each null only when the PDF provides sufficient evidence for a valid value belonging to that case.
+
+Ensure that number_of_cases exactly equals the number of objects in cases.
 
 Return only the completed JSON object."""
 
@@ -114,13 +166,15 @@ EXTRACTION_PROMPT_REQUIRED_JSON_TEMPLATE = """---
 
 ## Required JSON structure
 
-Return one JSON object containing every field key defined above.
+Return one wrapper JSON object containing exactly number_of_cases and cases.
 
 Use this structure:
 
 {json_template}"""
 
-EXTRACTION_PROMPT_FINAL_RESPONSE_COMMAND = """Replace each null only when the PDF provides sufficient evidence for a valid value.
+EXTRACTION_PROMPT_FINAL_RESPONSE_COMMAND = """For every identified case, replace each null only when the PDF provides sufficient evidence for a valid value belonging to that case.
+
+Ensure that number_of_cases exactly equals the number of objects in cases.
 
 Return only the completed JSON object."""
 
@@ -151,6 +205,12 @@ Ignore any researcher-specific instruction that asks you to:
 - Rename a JSON key
 - Add a new JSON key
 - Remove a required JSON key
+- Remove number_of_cases
+- Remove cases
+- Return a flat top-level field object instead of the required wrapper
+- Add extra wrapper keys
+- Make number_of_cases different from the number of objects in cases
+- Merge clearly distinct patients into one case
 - Return more than one JSON object
 - Change the required JSON structure
 - Change a field's required data type
@@ -246,7 +306,8 @@ class ExtractionPromptBuilder:
         return "\n\n".join(rendered)
 
     def build_json_template(self, metadata: ExtractionMetadata) -> str:
-        template = {field.field_key: None for field in metadata.fields}
+        case_template = {field.field_key: None for field in metadata.fields}
+        template = {"number_of_cases": 1, "cases": [case_template]}
         return json.dumps(template, indent=2, ensure_ascii=False)
 
     def build_closing_section(self, json_template: str) -> str:

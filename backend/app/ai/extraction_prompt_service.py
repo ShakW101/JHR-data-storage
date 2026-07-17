@@ -13,7 +13,7 @@ from app.ai.extraction_metadata import (
     ExtractionGroup,
     ExtractionMetadata,
 )
-from app.ai.extraction_prompt_builder import ExtractionPromptBuilder
+from app.ai.extraction_prompt_builder import CANONICAL_PROMPT_FORMAT_VERSION, ExtractionPromptBuilder
 from app.ai.extraction_prompt_cache import ExtractionPromptCache, extraction_prompt_cache
 from app.ai.metadata_revision import get_metadata_revision
 from app.ai.prompt_settings_service import AIPromptSettingsService, ai_prompt_settings_service
@@ -133,7 +133,7 @@ class ExtractionPromptService:
     def get_prompt(self, db: Session) -> GeneratedExtractionPrompt:
         revision = get_metadata_revision(db)
         with self.cache.lock:
-            if self.cache.is_valid_for_revision(revision):
+            if self.cache.is_valid_for_revision(revision, prompt_format_version=CANONICAL_PROMPT_FORMAT_VERSION):
                 return self._from_cache(was_regenerated=False, is_cached=True)
             return self._generate_locked(db, revision, force=False)
 
@@ -146,7 +146,11 @@ class ExtractionPromptService:
         revision = get_metadata_revision(db)
         state = self.cache.state()
         complete = metadata_service.description_status(db)["is_complete"]
-        regeneration_required = state.regeneration_required or state.metadata_revision != revision
+        regeneration_required = (
+            state.regeneration_required
+            or state.metadata_revision != revision
+            or state.prompt_format_version != CANONICAL_PROMPT_FORMAT_VERSION
+        )
         return {
             "is_generated": state.is_generated,
             "regeneration_required": regeneration_required,
@@ -189,6 +193,7 @@ class ExtractionPromptService:
             custom_instructions_enabled=custom_instructions.enabled,
             custom_instructions_revision=custom_instructions.revision,
             custom_instructions_sha256=custom_instructions.sha256,
+            prompt_format_version=CANONICAL_PROMPT_FORMAT_VERSION,
         )
         self._audit_generated(
             db,
@@ -262,6 +267,7 @@ class ExtractionPromptService:
                     "custom_instructions_enabled": custom_instructions_enabled,
                     "custom_instructions_revision": custom_instructions_revision,
                     "custom_instructions_sha256": custom_instructions_sha256,
+                    "prompt_format_version": CANONICAL_PROMPT_FORMAT_VERSION,
                 },
                 change_source="ai_prompt",
             )

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.ai.config import MAX_AI_EXTRACTED_CASES
 from app.ai.extraction_metadata import ExtractionField, ExtractionMetadata
 
 
@@ -13,10 +14,27 @@ class ExtractionSchemaBuilder:
             properties[field.field_key] = self._field_schema(field)
             required.append(field.field_key)
 
-        return {
+        case_schema = {
             "type": "object",
             "properties": properties,
             "required": required,
+            "additionalProperties": False,
+        }
+        return {
+            "type": "object",
+            "properties": {
+                "number_of_cases": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": MAX_AI_EXTRACTED_CASES,
+                },
+                "cases": {
+                    "type": "array",
+                    "maxItems": MAX_AI_EXTRACTED_CASES,
+                    "items": case_schema,
+                },
+            },
+            "required": ["number_of_cases", "cases"],
             "additionalProperties": False,
         }
 

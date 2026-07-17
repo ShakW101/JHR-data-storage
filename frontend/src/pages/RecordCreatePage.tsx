@@ -22,6 +22,12 @@ import { useDescriptionStatus, useFields } from "../api/queries";
 import { DynamicRecordForm, type DynamicRecordFormHandle } from "../dynamic-fields/DynamicRecordForm";
 import type { FieldValueInput, RecordExtractionResult } from "../types/records";
 
+interface ExtractedCaseBatch {
+  numberOfCases: number;
+  cases: Record<string, unknown>[];
+  currentCaseIndex: number;
+}
+
 export function RecordCreatePage() {
   const navigate = useNavigate();
   const fieldsQuery = useFields(false);
@@ -31,9 +37,13 @@ export function RecordCreatePage() {
   const [selectedPdf, setSelectedPdf] = useState<File | null>(null);
   const [extractionResult, setExtractionResult] = useState<RecordExtractionResult | null>(null);
   const [extractionError, setExtractionError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [appliedSummary, setAppliedSummary] = useState<string | null>(null);
   const [conflictValues, setConflictValues] = useState<Record<string, unknown> | null>(null);
   const [conflictCount, setConflictCount] = useState(0);
+  const [extractedBatch, setExtractedBatch] = useState<ExtractedCaseBatch | null>(null);
+  const [multipleCasesDialogOpen, setMultipleCasesDialogOpen] = useState(false);
+  const [zeroCasesDialogOpen, setZeroCasesDialogOpen] = useState(false);
   const mutation = useMutation({
     mutationFn: (payload: {
       values: FieldValueInput[];
@@ -44,18 +54,46 @@ export function RecordCreatePage() {
     mutationFn: async (file: File) => api.extractRecordFromPdf(file, clientExtractionId()),
     onMutate: () => {
       setExtractionError(null);
+      setSaveError(null);
       setAppliedSummary(null);
+      setExtractedBatch(null);
+      setMultipleCasesDialogOpen(false);
+      setZeroCasesDialogOpen(false);
+      setConflictValues(null);
+      setConflictCount(0);
     },
     onSuccess: (result) => {
       setExtractionResult(result);
-      applyExtractionResult(result.values, true);
+      if (result.number_of_cases === 0) {
+        setExtractedBatch(null);
+        setZeroCasesDialogOpen(true);
+        setAppliedSummary(null);
+        return;
+      }
+      if (result.number_of_cases === 1) {
+        setExtractedBatch(null);
+        loadExtractedCase(result.cases[0] ?? {}, { preserveDirty: true });
+        return;
+      }
+      setExtractedBatch({
+        numberOfCases: result.number_of_cases,
+        cases: result.cases,
+        currentCaseIndex: 0,
+      });
+      setMultipleCasesDialogOpen(true);
     },
     onError: (error) => {
       setExtractionError(errorMessage(error));
     },
   });
 
-  async function create(values: FieldValueInput[]) {
+  const isMultiCaseReview = extractedBatch !== null && extractedBatch.numberOfCases > 1;
+  const isLastExtractedCase = !isMultiCaseReview || extractedBatch.currentCaseIndex === extractedBatch.numberOfCases - 1;
+  const currentCaseLabel = isMultiCaseReview
+    ? `Case ${extractedBatch.currentCaseIndex + 1} of ${extractedBatch.numberOfCases}`
+    : null;
+
+  async function create(values: FieldValueInput[], options: { navigateAfterSave: boolean }) {
     const aiContext = extractionResult
       ? {
           ai_prompt_sha256: extractionResult.prompt_sha256,
@@ -67,7 +105,10 @@ export function RecordCreatePage() {
     if (selectedPdf) {
       try {
         await api.storePdf(record.id, selectedPdf);
-      } catch {
+      } catch (error) {
+        if (!options.navigateAfterSave) {
+          throw error;
+        }
         navigate(`/records/${record.id}`, {
           state: {
             pdfWarning:
@@ -77,16 +118,82 @@ export function RecordCreatePage() {
         return;
       }
     }
-    navigate(`/records/${record.id}`);
+    if (options.navigateAfterSave) {
+      setExtractedBatch(null);
+      navigate(`/records/${record.id}`);
+    }
   }
 
   function selectPdf(file: File | null) {
+    if (file) {
+      resetAIExtractionWorkflowForNewPdf();
+    }
     setSelectedPdf(file);
+    if (file) {
+      setExtractionError(null);
+      setSaveError(null);
+    }
+  }
+
+  function resetAIExtractionWorkflowForNewPdf() {
     setExtractionResult(null);
-    setExtractionError(null);
+    setExtractedBatch(null);
+    setMultipleCasesDialogOpen(false);
+    setZeroCasesDialogOpen(false);
     setAppliedSummary(null);
     setConflictValues(null);
     setConflictCount(0);
+    formRef.current?.resetToValues();
+  }
+
+  function loadExtractedCase(values: Record<string, unknown>, options: { preserveDirty: boolean }) {
+    if (options.preserveDirty) {
+      applyExtractionResult(values, true);
+      return;
+    }
+    formRef.current?.resetToValues(values);
+    setConflictValues(null);
+    setConflictCount(0);
+    const populated = Object.values(values).filter((value) => value !== null && value !== undefined && value !== "").length;
+    setAppliedSummary(`AI suggestions applied for review. ${populated} field values were inserted.`);
+  }
+
+  function loadFirstExtractedCase() {
+    if (!extractedBatch) return;
+    setMultipleCasesDialogOpen(false);
+    loadExtractedCase(extractedBatch.cases[0] ?? {}, { preserveDirty: false });
+  }
+
+  function advanceToNextCase() {
+    if (!extractedBatch) return;
+    const nextIndex = extractedBatch.currentCaseIndex + 1;
+    if (nextIndex >= extractedBatch.numberOfCases) return;
+    const nextBatch = { ...extractedBatch, currentCaseIndex: nextIndex };
+    setExtractedBatch(nextBatch);
+    setSaveError(null);
+    setExtractionError(null);
+    loadExtractedCase(nextBatch.cases[nextIndex] ?? {}, { preserveDirty: false });
+  }
+
+  async function handleSubmit(values: FieldValueInput[]) {
+    setSaveError(null);
+    try {
+      if (isMultiCaseReview && !isLastExtractedCase) {
+        await create(values, { navigateAfterSave: false });
+        advanceToNextCase();
+        return;
+      }
+      await create(values, { navigateAfterSave: true });
+    } catch (error) {
+      if (Array.isArray((error as { detail?: unknown }).detail)) {
+        throw error;
+      }
+      setSaveError(errorMessage(error, "The record could not be saved. Please try again."));
+    }
+  }
+
+  function discardAndNext() {
+    advanceToNextCase();
   }
 
   function applyExtractionResult(values: Record<string, unknown>, preserveDirty: boolean) {
@@ -156,6 +263,7 @@ export function RecordCreatePage() {
           </span>
         </Tooltip>
         {extraction.isPending && <LinearProgress />}
+        {currentCaseLabel && <Chip size="small" label={currentCaseLabel} color="primary" variant="outlined" />}
         {appliedSummary && <Alert severity="success">{appliedSummary}</Alert>}
         {extractionResult?.warnings.length ? (
           <Alert severity="warning">
@@ -164,6 +272,7 @@ export function RecordCreatePage() {
           </Alert>
         ) : null}
         {extractionError && <Alert severity="error">{extractionError}</Alert>}
+        {saveError && <Alert severity="error">{saveError}</Alert>}
       </Stack>
       {(fieldsQuery.isLoading || openAIStatus.isLoading || descriptionStatus.isLoading) && <LinearProgress />}
       {fieldsQuery.error && <Alert severity="error">Metadata could not be loaded.</Alert>}
@@ -171,11 +280,39 @@ export function RecordCreatePage() {
         <DynamicRecordForm
           ref={formRef}
           fields={fieldsQuery.data}
-          onSubmit={async (values) => {
-            await create(values);
-          }}
+          submitLabel={isMultiCaseReview && !isLastExtractedCase ? "Save and Next" : "Save"}
+          onSubmit={handleSubmit}
         />
       )}
+      {isMultiCaseReview && !isLastExtractedCase && (
+        <Button color="warning" variant="outlined" disabled={mutation.isPending} onClick={discardAndNext} sx={{ alignSelf: "flex-start" }}>
+          Discard and Next
+        </Button>
+      )}
+      <Dialog open={zeroCasesDialogOpen} onClose={() => setZeroCasesDialogOpen(false)}>
+        <DialogTitle>No cases found</DialogTitle>
+        <DialogContent>
+          <Typography>No patient cases were found in this source. Please confirm that the correct PDF was selected.</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={() => setZeroCasesDialogOpen(false)}>
+            Close
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={multipleCasesDialogOpen} onClose={loadFirstExtractedCase}>
+        <DialogTitle>Multiple cases found</DialogTitle>
+        <DialogContent>
+          <Typography>
+            {extractedBatch?.numberOfCases ?? 0} cases were found in this source. Please review them separately before saving.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button variant="contained" onClick={loadFirstExtractedCase}>
+            Continue
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={Boolean(conflictValues)} onClose={() => setConflictValues(null)}>
         <DialogTitle>Review AI Suggestions</DialogTitle>
         <DialogContent>
@@ -201,13 +338,13 @@ function formatBytes(value: number) {
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function errorMessage(error: unknown) {
+function errorMessage(error: unknown, fallback = "AI extraction could not be completed safely.") {
   const detail = (error as { detail?: unknown })?.detail;
   if (detail && typeof detail === "object" && "message" in detail) {
     return String((detail as { message: unknown }).message);
   }
   if (typeof detail === "string") return detail;
-  return "AI extraction could not be completed safely.";
+  return fallback;
 }
 
 function clientExtractionId() {
