@@ -22,12 +22,14 @@ import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
 
 import { api } from "../api/client";
 import { chooseBackupDirectory, choosePdfStorageDirectory, isTauriRuntime } from "../tauri/storage";
+import { checkForAppUpdate, type UpdateStatus } from "../tauri/updater";
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const storageQuery = useQuery({ queryKey: ["settings", "pdf-storage"], queryFn: api.pdfStorageSettings });
   const csvBackupQuery = useQuery({ queryKey: ["settings", "csv-backup"], queryFn: api.csvBackupSettings });
   const openAIQuery = useQuery({ queryKey: ["settings", "openai"], queryFn: api.openAIStatus });
+  const versionQuery = useQuery({ queryKey: ["system", "version"], queryFn: api.version });
   const customInstructionsQuery = useQuery({
     queryKey: ["settings", "ai-prompt", "custom-instructions"],
     queryFn: api.aiPromptCustomInstructions,
@@ -45,6 +47,7 @@ export function SettingsPage() {
   const [removeConfirm, setRemoveConfirm] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null);
   const canChooseFolder = isTauriRuntime();
 
   useEffect(() => {
@@ -223,6 +226,28 @@ export function SettingsPage() {
       setError(errorMessage(err, "Custom AI extraction instructions could not be cleared."));
     },
   });
+  const checkUpdates = useMutation({
+    mutationFn: checkForAppUpdate,
+    onSuccess: (result) => {
+      setUpdateStatus(result);
+      setMessage(result.status === "no_update" ? result.message : null);
+      setError(result.status === "error" ? result.message : null);
+    },
+    onError: () => {
+      setUpdateStatus({ status: "error", message: "The update check could not be completed. Try again later." });
+      setMessage(null);
+      setError("The update check could not be completed. Try again later.");
+    },
+  });
+  const installUpdate = useMutation({
+    mutationFn: async () => {
+      if (!updateStatus?.install) throw new Error("No update is ready to install.");
+      await updateStatus.install();
+    },
+    onError: () => {
+      setError("The update could not be installed. Your current version is still available.");
+    },
+  });
 
   async function chooseFolder() {
     const selected = await choosePdfStorageDirectory();
@@ -240,7 +265,32 @@ export function SettingsPage() {
       <Alert severity="info">
         Development workflow: PostgreSQL runs locally or through Docker, FastAPI runs separately, and Tauri hosts the React UI.
       </Alert>
-      {(storageQuery.isLoading || csvBackupQuery.isLoading || openAIQuery.isLoading || customInstructionsQuery.isLoading) && <LinearProgress />}
+      {(storageQuery.isLoading || csvBackupQuery.isLoading || openAIQuery.isLoading || customInstructionsQuery.isLoading || versionQuery.isLoading) && <LinearProgress />}
+      {versionQuery.data && (
+        <Stack spacing={2}>
+          <Typography variant="h6">Application Updates</Typography>
+          <Typography>Current version: {versionQuery.data.version}</Typography>
+          <Typography>
+            Updates are downloaded from draft-tested GitHub Releases after they are published. Install updates only after saving any active record edits.
+          </Typography>
+          {updateStatus?.status === "available" && (
+            <Alert severity="info">
+              <Typography>{updateStatus.message}</Typography>
+              {updateStatus.body && <Typography variant="body2">{updateStatus.body}</Typography>}
+            </Alert>
+          )}
+          <Stack direction="row" spacing={1} flexWrap="wrap">
+            <Button disabled={checkUpdates.isPending} onClick={() => checkUpdates.mutate()}>
+              {checkUpdates.isPending ? "Checking..." : "Check for Updates"}
+            </Button>
+            {updateStatus?.status === "available" && (
+              <Button variant="contained" disabled={installUpdate.isPending} onClick={() => installUpdate.mutate()}>
+                {installUpdate.isPending ? "Installing..." : "Install Update"}
+              </Button>
+            )}
+          </Stack>
+        </Stack>
+      )}
       {storageQuery.error && <Alert severity="error">PDF storage settings could not be loaded.</Alert>}
       {csvBackupQuery.error && <Alert severity="error">CSV backup settings could not be loaded.</Alert>}
       {openAIQuery.error && <Alert severity="error">OpenAI API settings could not be loaded.</Alert>}

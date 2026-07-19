@@ -1,10 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal permissions for choosing the managed PDF storage folder and app window access.",
+  "description": "Minimal permissions for choosing managed folders, app window access, updater checks, and the packaged backend sidecar.",
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "dialog:allow-open"
+    "dialog:allow-open",
+    "shell:allow-execute",
+    "process:allow-restart",
+    "updater:default"
   ]
 }

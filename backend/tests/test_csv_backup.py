@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.database.session import engine, get_db
@@ -23,6 +23,18 @@ def db() -> Session:
     connection = engine.connect()
     transaction = connection.begin()
     session = Session(bind=connection, expire_on_commit=False)
+    session.execute(
+        delete(AppSetting).where(
+            AppSetting.setting_key.in_(
+                [
+                    csv_backup_service.BACKUP_DIRECTORY_KEY,
+                    csv_backup_service.BACKUP_FREQUENCY_KEY,
+                    csv_backup_service.LAST_SUCCESSFUL_BACKUP_AT_KEY,
+                ]
+            )
+        )
+    )
+    session.flush()
     try:
         yield session
     finally:

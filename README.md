@@ -1,4 +1,4 @@
-# JHR Record Manager
+# Lepto Research Manager
 
 A metadata-driven desktop research record manager for leptospirosis case records. The initial dataset is `data/cleaned_JHR_asterisk_columns_only.csv`, but the application is intentionally not built around hardcoded fields such as Age, Sex, Country, Fever, or Death. Fields, options, validation rules, grouping, display order, and table behavior live in database metadata.
 
@@ -39,6 +39,14 @@ Every field group, field definition, and category option now has a required `Des
 - Backend: Python 3.12 target, FastAPI, SQLAlchemy 2, Pydantic 2, Alembic, pandas, keyring, OpenAI Python SDK
 - Database: PostgreSQL via Docker Compose
 - Tests: Pytest, Vitest, React Testing Library
+
+## Windows Desktop Release
+
+The initial Windows release foundation targets application version `1.0.0`, draft GitHub Releases, a Tauri 2 NSIS installer, and a PyInstaller-packaged FastAPI sidecar. PostgreSQL is installed and managed separately.
+
+Development mode is unchanged: Docker PostgreSQL and the local FastAPI server still run separately. Packaged release mode uses backend port `18765` and reads `DATABASE_URL` for PostgreSQL. If `DATABASE_URL` is not set, it uses `postgresql+psycopg://postgres:postgres@localhost:5432/jhr_records`.
+
+See [WINDOWS_RELEASE.md](WINDOWS_RELEASE.md) for build scripts, updater signing-key steps, manual PostgreSQL setup, clean-VM validation, and current limitations.
 
 ## Windows Setup
 

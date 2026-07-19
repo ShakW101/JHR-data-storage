@@ -20,3 +20,14 @@ frontend/coverage/
 
 src-tauri/target/
 src-tauri/gen/
+src-tauri/binaries/*.exe
+src-tauri/binaries/*.sig
+src-tauri/updater*.key
+src-tauri/*.key
+src-tauri/resources/release/postgresql/*.exe
+
+backend/build/
+backend/dist/
+
+release-assets/
+database-dumps/

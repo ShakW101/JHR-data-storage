@@ -15,6 +15,7 @@ vi.mock("../api/client", () => ({
     updateCsvBackupSettings: vi.fn(),
     testCsvBackupSettings: vi.fn(),
     runCsvBackup: vi.fn(),
+    version: vi.fn(),
     openAIStatus: vi.fn(),
     saveOpenAIKey: vi.fn(),
     removeOpenAIKey: vi.fn(),
@@ -26,8 +27,18 @@ vi.mock("../api/client", () => ({
 }));
 
 vi.mock("../tauri/storage", () => ({
+  chooseBackupDirectory: vi.fn(),
   choosePdfStorageDirectory: vi.fn(),
   isTauriRuntime: () => false,
+}));
+
+vi.mock("../tauri/updater", () => ({
+  checkForAppUpdate: vi.fn(() =>
+    Promise.resolve({
+      status: "unavailable",
+      message: "Desktop updates are available in the installed Tauri application.",
+    }),
+  ),
 }));
 
 const pdfStorage: PdfStorageSettings = {
@@ -82,6 +93,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.pdfStorageSettings).mockResolvedValue(pdfStorage);
   vi.mocked(api.csvBackupSettings).mockResolvedValue(csvBackupSettings);
+  vi.mocked(api.version).mockResolvedValue({
+    application: "Lepto Research Manager",
+    backend: "Lepto Research Manager API",
+    version: "1.0.0",
+    release_mode: false,
+  });
   vi.mocked(api.openAIStatus).mockResolvedValue(notConfigured);
   vi.mocked(api.aiPromptCustomInstructions).mockResolvedValue(customInstructions);
   localStorage.clear();
@@ -101,6 +118,7 @@ describe("SettingsPage OpenAI configuration", () => {
   it("shows not-configured state with password input and no extraction UI", async () => {
     renderSettings();
 
+    expect(await screen.findByText("Current version: 1.0.0")).toBeInTheDocument();
     expect(await screen.findByText("OpenAI API")).toBeInTheDocument();
     expect(screen.getAllByText("Status: Not configured").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByLabelText("API key")).toHaveAttribute("type", "password");

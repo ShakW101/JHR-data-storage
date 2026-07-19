@@ -31,7 +31,9 @@ import type {
   RecordListResponse,
 } from "../types/records";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ??
+  (import.meta.env.PROD ? "http://127.0.0.1:18765" : "http://127.0.0.1:8000");
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const isFormData = init?.body instanceof FormData;
@@ -178,4 +180,25 @@ export const api = {
   },
   audit: (id: string) => request<AuditLog[]>(`/records/${id}/audit`),
   exportCsvUrl: () => `${API_BASE_URL}/csv/export`,
+  health: () => request<HealthStatus>("/health"),
+  version: () => request<VersionStatus>("/version"),
 };
+
+export interface HealthStatus {
+  status: "ok" | "starting";
+  backend: string;
+  database: string;
+  migrations: {
+    current: string | null;
+    expected: string | null;
+    ok: boolean;
+  };
+  version: string;
+}
+
+export interface VersionStatus {
+  application: string;
+  backend: string;
+  version: string;
+  release_mode: boolean;
+}
